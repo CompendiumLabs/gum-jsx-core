@@ -55,8 +55,8 @@ function fit_fragment(source: Fragment, request: LayoutRequest, sizing: Sizing,
   const scale = fit_scale(source.size, size, mode)
   const scaled = make_size(source.size.width * scale, source.size.height * scale)
   const offset = align_offset(size, scaled, alignment)
-  if (scale === 1 && offset.x === 0 && offset.y === 0
-    && size.width === source.size.width && size.height === source.size.height && mode !== 'cover') return source
+  // Keep the placement boundary even at identity, so retained output can resize
+  // through the natural size without replacing its content.
 
   const transform = [scale, 0, 0, scale, 0, 0] as const
   const connection = source.connection && {

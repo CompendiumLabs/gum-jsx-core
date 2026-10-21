@@ -3,7 +3,7 @@ import { freeze_owned } from '../lib/immutable'
 import { nonnegative } from '../lib/checks'
 import { Element } from './element'
 import { Fonts } from './fonts'
-import { fragment_metadata } from './fragment'
+import { fragment_metadata, source_fragment } from './fragment'
 import type { Fragment } from './fragment'
 import { make_rect } from './geometry'
 import { finish_size, make_request, prepare_request, resolve_sizing } from './layout'
@@ -227,8 +227,8 @@ class LayoutPass {
         const { id } = element.props
         const connection = id === undefined ? result.connection
           : { id, boundary: result.connection?.boundary ?? make_rect(0, 0, result.size.width, result.size.height) }
-        const fragment = fragment_metadata(result, { name: element.type.name,
-          debug: element.props.debug ?? result.debug, connection })
+        const fragment = source_fragment(fragment_metadata(result, { name: element.type.name,
+          debug: element.props.debug ?? result.debug, connection }), element.props.source_key)
         remember(cache, key, fragment)
         return fragment
       } finally {

@@ -59,7 +59,7 @@ function prepare_render(fragment: Fragment): Fragment {
   const offset = make_point()
   // Keep all source clips on the artwork branch. The overlay is its final
   // sibling, so only the renderer's viewport clips it. Retain measured bounds.
-  const { debug, clip, clip_path, draw, children, ...metadata } = fragment
+  const { debug, source_key, clip, clip_path, draw, children, ...metadata } = fragment
   return freeze_owned({ ...metadata, draw: freeze_owned([]), children: freeze_owned([
     freeze_owned({ fragment: source, offset }), freeze_owned({ fragment: overlay, offset }),
   ]) })
@@ -69,3 +69,6 @@ function prepare_render(fragment: Fragment): Fragment {
 export { prepare_render, transform_path }
 export { DEFAULT_OUTPUT_PRECISION, output_number_formatter } from './output_number'
 export type { OutputPrecision } from './output_number'
+
+export { path_data } from './path'
+export { rect_path, svg_font_family } from './svg_geometry'

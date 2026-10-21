@@ -21,6 +21,7 @@ const owned_fragments = new WeakSet<Fragment>()
 
 // All geometry is local to this fragment. A renderer never performs layout.
 interface Fragment<Draw = Drawing> {
+  readonly source_key?: string
   readonly name?: string
   readonly label?: string
   // Diagnostics become ordinary overlay drawings only after layout, during output preparation.
@@ -46,6 +47,7 @@ interface Fragment<Draw = Drawing> {
 
 // A parent owns placement; the same child fragment can have many placements.
 interface Placement<Draw = Drawing> {
+  readonly key?: string
   readonly fragment: Fragment<Draw>
   readonly offset: Point
   readonly transform?: Transform
@@ -53,6 +55,7 @@ interface Placement<Draw = Drawing> {
 
 type FragmentSpec = Readonly<{
   size: Size
+  source_key?: string
   name?: string
   label?: string
   debug?: boolean
@@ -72,12 +75,14 @@ type FragmentSpec = Readonly<{
 
 // Placing a result preserves its identity and never asks for another measurement.
 function place_fragment(
-  fragment: Fragment, offset: PointValue = make_point(), transform?: Transform,
+  fragment: Fragment, offset: PointValue = make_point(), transform?: Transform, key?: string,
 ): Placement {
   // Normalize external records once; results made here keep their shared identity.
+  if (key !== undefined && typeof key !== 'string') throw new TypeError('Placement key must be a string')
   const owned = owned_fragments.has(fragment)
   const point = read_point(offset, 'offset')
   return freeze_owned({
+    ...(key === undefined ? {} : { key }),
     fragment: owned ? fragment : make_fragment(fragment),
     offset: make_point(point.x, point.y),
     ...(transform === undefined ? {} : { transform: make_transform(transform) }),
@@ -112,7 +117,7 @@ function make_fragment(spec: FragmentSpec): Fragment {
     .map(([key, value]) => [key, finite(value, `guide ${key}`)]))
   const draw = (spec.draw ?? []).map(copy_drawing)
   const children = (spec.children ?? []).map(child =>
-    place_fragment(child.fragment, child.offset, child.transform))
+    place_fragment(child.fragment, child.offset, child.transform, child.key))
 
   // Custom leaves may supply more precise ink; drawing bounds are the default.
   const own_ink = spec.ink === undefined ? union_rects(...draw.map(drawing_ink)) : spec.ink
@@ -152,7 +157,11 @@ function make_fragment(spec: FragmentSpec): Fragment {
     if (typeof id !== 'string' || !id.length) throw new TypeError('A connection needs a nonempty string id')
     connection = freeze_owned({ id, boundary: make_clip(boundary, boundary.radius) })
   }
+  if (spec.source_key !== undefined && typeof spec.source_key !== 'string') {
+    throw new TypeError('Fragment source_key must be a string')
+  }
   const fragment: Fragment = {
+    ...(spec.source_key === undefined ? {} : { source_key: spec.source_key }),
     ...(spec.name === undefined ? {} : { name: spec.name }),
     ...(spec.label === undefined ? {} : { label: spec.label }),
     ...(spec.debug === true ? { debug: true } : {}),
@@ -189,6 +198,20 @@ function fragment_metadata(fragment: Fragment, metadata: Pick<FragmentSpec, 'nam
   return freeze_owned(result)
 }
 
+// A custom element may return its child's result directly. Retain both ownership
+// boundaries in that case, with the existing geometry and one connection record.
+function source_fragment(fragment: Fragment, source_key: string | undefined): Fragment {
+  if (source_key === undefined || fragment.source_key === source_key) return fragment
+  const result: Fragment = fragment.source_key === undefined
+    ? { ...fragment, source_key }
+    : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined,
+      draw: freeze_owned([]), children: freeze_owned([place_fragment(
+        fragment_metadata(fragment, { connection: undefined }),
+      )]) }
+  owned_fragments.add(result)
+  return freeze_owned(result)
+}
+
 // Framed elements publish their visible outline when identified. LayoutPass
 // falls back to the whole allocation for elements that describe no frame.
 function frame_connection(id: string | undefined, boundary: Clip): Pick<FragmentSpec, 'connection'> {
@@ -199,5 +222,5 @@ function frame_connection(id: string | undefined, boundary: Clip): Pick<Fragment
 // painted bounds after clipping; overflow records excess content before clipping.
 // An explicit transform acts in child coordinates, before the placement offset.
 export { make_fragment, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection }
-export { fragment_metadata }
+export { fragment_metadata, source_fragment }
 export type { Transform, Guides, Connection, Fragment, Placement, FragmentSpec }

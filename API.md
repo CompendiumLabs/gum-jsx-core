@@ -1694,3 +1694,28 @@ Natural hugging and Group examples generally query
 each child once; flex/reflow/stretch may require additional queries. Counted layouts,
 cache hits, and prepared glyph reuse are distinct. See the
 [roadmap style guide](https://github.com/CompendiumLabs/gum-jsx/blob/master/docs/ROADMAP.md#style-guide) for the project's implementation style.
+
+
+## Retained output identity
+
+`ElementProps.source_key?: string` is renderer-neutral ownership metadata. Layout
+carries it to `Fragment.source_key`, including normalized elements, fitted results,
+and custom elements returning a child's fragment. It has no paint or connection
+semantics and is distinct from Network `id`. Adapters assign stable keys across
+successive immutable source descriptions; callbacks and host objects stay outside
+core. Inline content consumed by its parent need not produce a fragment boundary.
+
+`place_fragment(fragment, offset?, transform?, key?)` accepts an optional string
+placement key, preserved by `make_fragment`. A parent places reusable content and
+owns the identities of its occurrences. Supply distinct keys when repeated content
+may be inserted, removed or reordered. A retained backend can use source identity
+for ordinary children and positional identity for fixed anonymous slots.
+
+Fitted elements always retain their placement boundary, including at identity
+scale/offset. This keeps rendered descendants stable across viewport changes.
+Geometry and serialized output retain the same meaning.
+
+`@gum-jsx/core/output` exports `path_data`, `rect_path`, and `svg_font_family` beside
+`prepare_render` and numeric formatting. These pure helpers share SVG geometry
+and font-family formatting between export and retained renderers without adding a
+DOM dependency to core.

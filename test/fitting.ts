@@ -25,8 +25,8 @@ const tests: Record<string, () => void> = {
       assert.deepEqual(result.overflow, make_insets())
       assert.equal(result.name, 'Fixed')
       assert.equal(pass.layout(source, request), result)
-      if (scale === 1) assert.equal(result.children.length, 0)
-      else assert.deepEqual(result.children[0].transform, [scale, 0, 0, scale, 0, 0])
+      assert.equal(result.children.length, 1)
+      assert.deepEqual(result.children[0].transform, [scale, 0, 0, scale, 0, 0])
     }
     assert.equal(JSON.stringify(source), snapshot)
     const raw = pass.layout(new Fixed({ ...fixed, fit: false }), offer(100))
@@ -83,7 +83,7 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(pass.layout(new Fixed({ height: 'fill' }), offer(300, 80)).size, make_size(96, 80))
     const box = pass.layout(new TextBox({ fit: true, children: 'Short' }), offer(640, 480))
     assert.ok(box.size.width < 100)
-    assert.equal(box.children[0].fragment.name, 'Text')
+    assert.equal(box.children[0].fragment.children[0].fragment.name, 'Text')
   },
 
   'fitting retains math classes and scales metrics, guides, strokes, and reserved outsets'() {

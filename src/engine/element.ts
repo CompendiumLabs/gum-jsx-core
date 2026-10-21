@@ -13,6 +13,8 @@ import { Projection } from './projection'
 type Child = Element | string | number | boolean | null | undefined | readonly Child[]
 type ElementProps = SizeSpec & FitSpec & StyleSpec & FlexSpec & PositionSpec & Readonly<{
   children?: Child
+  // Renderer ownership survives layout without carrying host objects or callbacks.
+  source_key?: string
   // Any identified element is a connection target for the enclosing Network.
   id?: string
   // Outline this element's allocated and content boxes without inheriting to children.
@@ -79,7 +81,7 @@ function define_component<Input extends ElementProps>(name: string, build: (prop
   return class extends Element {
     constructor(props: Input = {} as Input) {
       const source = build(props)
-      super({ ...source.type, name }, source.props)
+      super({ ...source.type, name }, { ...source.props, source_key: props.source_key ?? source.props.source_key })
     }
   }
 }
@@ -163,7 +165,12 @@ class Element<Props extends ElementProps = ElementProps, Input extends ElementPr
       // Normalize raw input once, then apply source defaults, just like define_element.
       const input = args[0] === undefined ? {} as Input : args[0]
       const source = definition.normalize ? definition.normalize(input) : input
-      this.props = copy_data({ ...definition.defaults, ...source } as Props)
+      this.props = copy_data({ ...definition.defaults, ...source,
+        ...(input.source_key === undefined ? {} : { source_key: input.source_key }),
+      } as Props)
+    }
+    if (this.props.source_key !== undefined && typeof this.props.source_key !== 'string') {
+      throw new TypeError('source_key must be a string')
     }
     const { id } = this.props
     if (id !== undefined && (typeof id !== 'string' || !id.length)) {

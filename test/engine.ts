@@ -11,6 +11,23 @@ import type { ElementProps } from '../src/index'
 import { Fixed, Expanding, Wrapping } from './fixtures/leaves'
 
 const tests: Record<string, () => void> = {
+  'source ownership and keyed placements preserve immutable layout geometry'() {
+    const pass = new LayoutPass()
+    const child = new Rect({ width: px(20), height: px(10), fill: 'teal', source_key: 'child' })
+    const Alias = define_element('Alias', (props, query) => query.child(element_children(props.children)[0], query.request))
+    const fragment = pass.layout(new Alias({ children: child, source_key: 'parent' }))
+    assert.equal(fragment.source_key, 'parent')
+    assert.equal(fragment.children[0].fragment.source_key, 'child')
+    assert.equal(render_svg(fragment), render_svg(pass.layout(child)))
+    const repeated = make_fragment({ size: make_size(100, 50), children: [
+      place_fragment(fragment, [0, 0], undefined, 'first'),
+      place_fragment(fragment, [50, 0], undefined, 'second'),
+    ] })
+    assert.equal(repeated.children[0].fragment, repeated.children[1].fragment)
+    assert.deepEqual(repeated.children.map(child => child.key), ['first', 'second'])
+    assert.deepEqual(make_fragment(repeated).children.map(child => child.key), ['first', 'second'])
+    assert.equal(Object.isFrozen(repeated.children[0]), FREEZE_ENABLED)
+  },
   'retained elements bound layout and preparation history without changing results'() {
     let preparations = 0
     const Probe = define_element('History', (_, query) => {
