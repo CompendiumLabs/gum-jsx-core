@@ -14,7 +14,10 @@ function bundled_font(name: keyof typeof font_paths): URL {
   const path = font_paths[name]
   // Bun returns filesystem paths; browser bundlers return asset URLs.
   const drive = /^([A-Za-z]):[\\/]/.exec(path)
-  if (!drive) return new URL(path, import.meta.url)
+  // Bun's dev server keeps a file: module URL; browser assets use the page URL.
+  let base = import.meta.url
+  if (base.startsWith('file:') && typeof location !== 'undefined') base = location.href
+  if (!drive) return new URL(path, base)
   const segments = path.slice(3).split(/[\\/]/).map(encodeURIComponent).join('/')
   return new URL(`file:///${drive[1]}:/${segments}`)
 }

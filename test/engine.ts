@@ -11,6 +11,29 @@ import type { ElementProps } from '../src/index'
 import { Fixed, Expanding, Wrapping } from './fixtures/leaves'
 
 const tests: Record<string, () => void> = {
+  'retained elements bound layout and preparation history without changing results'() {
+    let preparations = 0
+    const Probe = define_element('History', (_, query) => {
+      const size = query.prepare('size', () => { preparations++; return make_size(10, 10) })
+      return make_fragment({ size: finish_size(size, query.request, query.sizing) })
+    })
+    const source = new Probe()
+    const pass = new LayoutPass()
+    const original = pass.layout(source)
+    let recent = original
+    for (let i = 1; i <= 128; i++) {
+      recent = pass.layout(source, make_request({ width: exact(i) }),
+        { style: resolve_style({ font_size: px(i) }) })
+    }
+    assert.equal(pass.layout(source, make_request({ width: exact(128) }),
+      { style: resolve_style({ font_size: px(128) }) }), recent)
+    const before = preparations
+    const repeated = pass.layout(source)
+    assert.notEqual(repeated, original, 'old results are evicted from the retained element')
+    assert.deepEqual(repeated, original, 'recomputed geometry remains exact')
+    assert.equal(preparations, before + 1, 'prepared history is bounded too')
+  },
+
   'math font families inherit independently of prose fonts'() {
     const parent = resolve_style({ font_family: 'Prose', math_font: 'Math A' })
     const child = resolve_style({ color: 'red' }, parent)

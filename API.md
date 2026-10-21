@@ -441,6 +441,11 @@ resource epoch. Widths are not rounded. `pass.stats` exposes query, layout, and 
 counts. Diagnostic paths and placement offsets are excluded from geometry keys;
 errors retain their own paths and are never cached.
 
+Each element retains at most 32 query results and 32 prepared entries per pass,
+evicting the oldest insertion when full. This bounds the history of a long-lived
+element during resize or changing inherited styles. Eviction can repeat layout
+or preparation; it does not alter geometry or fragments already returned.
+
 Register a resource with `pass.set_resource(name, value, version)`, or supply a
 record of `{ value, version }` entries to the constructor. Advance the version when
 its contents change. Updates conservatively invalidate the pass cache, including

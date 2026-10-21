@@ -80,6 +80,13 @@ class LayoutError extends Error {
   }
 }
 
+// Retained elements can see indefinitely many sizes and inherited styles.
+// Keep a small insertion-ordered working set without rounding query inputs.
+function remember<T>(cache: Map<string, T>, key: string, value: T): void {
+  cache.set(key, value)
+  if (cache.size > 32) cache.delete(cache.keys().next().value!)
+}
+
 class LayoutPass {
   #cache = new WeakMap<Element, Map<string, Fragment>>()
   #prepared = new WeakMap<Element, Map<string, unknown>>()
@@ -187,7 +194,7 @@ class LayoutPass {
             const cache = this.#prepared.get(element) ?? new Map<string, unknown>()
             this.#prepared.set(element, cache)
             const key = JSON.stringify([name, this.#epoch, math]) + style_key
-            if (!cache.has(key)) cache.set(key, compute())
+            if (!cache.has(key)) remember(cache, key, compute())
             return cache.get(key) as T
           },
         })
@@ -207,7 +214,7 @@ class LayoutPass {
           throw new Error('Element returned a size outside its sizing policy; use finish_size')
         }
         if (fitting) {
-          cache.set(intrinsic_key!, result)
+          remember(cache, intrinsic_key!, result)
           // Attach a leaf's fallback connection before scaling so its boundary
           // follows the visible source, not a potentially letterboxed target.
           if (element.props.id !== undefined && result.connection === undefined) {
@@ -222,7 +229,7 @@ class LayoutPass {
           : { id, boundary: result.connection?.boundary ?? make_rect(0, 0, result.size.width, result.size.height) }
         const fragment = fragment_metadata(result, { name: element.type.name,
           debug: element.props.debug ?? result.debug, connection })
-        cache.set(key, fragment)
+        remember(cache, key, fragment)
         return fragment
       } finally {
         active.delete(key)
