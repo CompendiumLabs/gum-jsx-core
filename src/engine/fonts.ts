@@ -355,11 +355,16 @@ class Fonts implements FontProvider {
       if (!face.pending) {
         const url = face.url
         face.pending = (async () => {
-          const fs = url.protocol === 'file:' ? local_fs() : undefined
-          if (fs) { face.font = parse_font(fs.readFileSync(url)); return; }
-          const response = await fetch(url)
-          if (!response.ok) throw new Error(`Unable to load font: ${url} (${response.status})`)
-          face.font = parse_font(await response.arrayBuffer())
+          try {
+            const fs = url.protocol === 'file:' ? local_fs() : undefined
+            if (fs) { face.font = parse_font(fs.readFileSync(url)); return; }
+            const response = await fetch(url)
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            face.font = parse_font(await response.arrayBuffer())
+          } catch (cause) {
+            const name = `${face.family} (${face.weight}, ${face.style})`
+            throw new Error(`Unable to load font ${name} from ${url}: ${cause}`, { cause })
+          }
         })().finally(() => { face.pending = undefined })
       }
       await face.pending
