@@ -5,6 +5,7 @@ import * as math from '../src/lib/math'
 import * as arrays from '../src/lib/arrays'
 import * as vectors from '../src/lib/vectors'
 import * as colors from '../src/lib/colors'
+import * as time from '../src/lib/time'
 import {
   range, linspace, repeat, enumerate, zip, meshgrid, lingrid, reshape, split, concat, slice,
   sum, prod, mean, min, max, minimum, maximum, cumsum, norm, normalize,
@@ -20,7 +21,7 @@ function near(actual: number, expected: number, tolerance = 1e-12): void {
 
 const tests: Record<string, () => void> = {
   'math helpers share their public definitions with JSX and allow scope overrides'() {
-    const expected = { ...math, ...arrays, ...vectors, ...colors, RNG }
+    const expected = { ...math, ...arrays, ...vectors, ...colors, ...time, RNG }
     for (const [name, value] of Object.entries(expected)) assert.equal(core[name as keyof typeof core], value, name)
     const code = `<Text>{${Object.keys(expected).map(name => `${name} === expected.${name}`).join(' && ') } ? 'yes' : 'no'}</Text>`
     assert.equal(new LayoutPass().layout(evaluate(code, { scope: { expected } })).label, 'yes')

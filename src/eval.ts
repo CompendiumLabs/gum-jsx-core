@@ -38,6 +38,7 @@ import { TextStack, TextRow, TextCol, TextGrid, TextBox, TextFrame, TextFigure, 
 import { SymLine, SymSpline, SymArrow, SymPoly, SymPoints, SymFill, Field, SymField } from './elems/symbolic'
 import { sample_curve, sample_points } from './lib/sampling'
 import { linear_ticks, format_tick } from './lib/ticks'
+import { timestamp, time_range, time_ticks, format_time } from './lib/time'
 import { spline1d, spline2d } from './lib/curves'
 import { infer_coordinates, data_bounds, point_bounds, merge_bounds, map_point, unmap_point, coordinate_point } from './engine/coordinates'
 import { Projection } from './engine/projection'
@@ -62,6 +63,7 @@ function evaluation_scope({ scope, seed }: EvaluateOptions, defaults: EvaluateOp
     TextStack, TextRow, TextCol, TextGrid, TextBox, TextFrame, TextFigure, TitleBox, TitleFrame, Bullets, Slide,
     SymLine, SymSpline, SymArrow, SymPoly, SymPoints, SymFill, Field, SymField,
     sample_curve, sample_points, linear_ticks, format_tick, spline1d, spline2d,
+    timestamp, time_range, time_ticks, format_time,
     move_to, line_to, quad_to, curve_to, close_path,
     em, px, Element, define_element, define_component, element_children, prefix_split, prefix_join,
     infer_coordinates, data_bounds, point_bounds, merge_bounds, map_point, unmap_point, coordinate_point,

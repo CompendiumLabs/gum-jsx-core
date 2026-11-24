@@ -122,6 +122,8 @@ export type { Tick, TickSpec, TickSide, AxisProps, LabelProps, MeshProps, Mesh2D
 export { Plot, BarPlot, Legend, LegendItem, OuterLabel } from './elems/plot'
 export type { PlotProps, BarPlotProps, LegendProps, LegendItemProps, LegendEntry, OuterLabelProps } from './elems/plot'
 export { linear_ticks, format_tick } from './lib/ticks'
+export { timestamp, time_range, time_ticks, format_time } from './lib/time'
+export type { TimeValue, TimeUnit, TimeLimit } from './lib/time'
 export { TextStack, TextRow, TextCol, TextGrid, TextBox, TextFrame, TextFigure, TitleBox, TitleFrame, Bullets, Slide } from './elems/document'
 export type { TextStackProps, TextBoxProps, TextFigureProps, TitleBoxProps, TitleFrameProps, TitleFrameTitleStyle, BulletsProps, SlideProps } from './elems/document'
 export { sample_curve, sample_points } from './lib/sampling'

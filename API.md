@@ -1219,6 +1219,7 @@ original public utility set is available alongside additional Math aliases,
 |---|---|
 | Scalars, reductions, interpolation | [Math helpers](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/math_helpers.md): sin/cos, log/exp, sum/mean, norm, clamp, rescale, sigmoid, rounder |
 | Sequences and arrays | [Arrays](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/arrays.md): range, linspace, zip, enumerate, repeat, meshgrid, lingrid, reshape, split, concat, slice |
+| Dates and times | [Dates and times](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/time.md): timestamp, time_range, time_ticks, format_time |
 | Vector and complex arithmetic | [Vectors](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/vectors.md): polar/polard, add2/sub2/mul2/div2, N-dimensional equivalents, addc/subc/mulc/divc, conjc/normc/argc |
 | Color interpolation | [Colors](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/colors.md): interp, palette |
 | Reproducible samples | [Random](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/random.md): setSeed, random, uniform, normal, integer, RNG |
@@ -1419,7 +1420,13 @@ The same hook is available through define_element's fourth options argument.
 define_component adopts another element's source
 description without a layout wrapper. Neither stores callbacks in source data.
 
-This is a basic linear plotting API. Log/date scales, label collision avoidance,
+Date axes use numeric millisecond coordinates with `time_ticks` or `time_range`
+and `format_time` labels. Calendar helpers use UTC fields for deterministic
+alignment, including month lengths and leap years. `time_range` excludes its
+stop; `time_ticks` includes aligned endpoints. They are available as named
+imports and in JSX, along with the `timestamp` input converter.
+
+This is a basic linear plotting API. Automatic scale selection, label collision avoidance,
 adaptive sampling, grouped/stacked bar automation, and advanced arrowheads
 remain deferred. Splines can overshoot samples; a
 sampler cannot identify discontinuities between two finite samples. See the
