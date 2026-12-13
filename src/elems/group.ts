@@ -5,15 +5,19 @@ import type { ElementProps } from '../engine/element'
 import { make_fragment, place_fragment } from '../engine/fragment'
 import { make_point, make_rect } from '../engine/geometry'
 import { coordinate_point } from '../engine/coordinates'
+import type { Coordinates } from '../engine/coordinates'
+import type { Size } from '../engine/geometry'
+import { read_coordinate } from '../engine/coordinate'
 import type { CoordinatePosition } from '../engine/coordinate'
 import { available, make_request, shape_size } from '../engine/layout'
+import type { LayoutRequest } from '../engine/layout'
 import type { LayoutQuery } from '../engine/pass'
 import { child_measure } from '../engine/pass'
 
 type AnchorValue = Exclude<AlignmentValue, 'stretch' | 'fill'>
 type Anchor = AnchorValue | Readonly<{ x?: AnchorValue; y?: AnchorValue }>
   | readonly [x: AnchorValue, y: AnchorValue]
-type PositionSpec = Readonly<{ pos?: CoordinatePosition; anchor?: Anchor }>
+type PositionSpec = Readonly<{ pos?: CoordinatePosition; anchor?: Anchor; handle?: string }>
 type GroupProps = ElementProps & Readonly<{ clip?: boolean }>
 
 // A canvas selects its extent before measuring children. Finite offers are used
@@ -28,31 +32,39 @@ function group_size(query: LayoutQuery) {
   return shape_size(query.request, query.sizing)
 }
 
+// Group and Graph share placement. Only Graph supplies a data coordinate
+// system. Capture the resolved position before subtracting the child's anchor.
+function position_child(element: Element, query: LayoutQuery, size: Size,
+  request: LayoutRequest, index: number, coordinates?: Coordinates) {
+  const { pos, handle, anchor = pos === undefined ? 'start' : 'center' } = element.props
+  const measure = child_measure(element, query, index, size)
+  const { path } = measure
+  const align = resolve_alignment(anchor, `${path}.anchor`)
+  if (typeof align.x !== 'number' || typeof align.y !== 'number') {
+    throw new TypeError(`${path}.anchor selects a point; use width and height to size the child`)
+  }
+
+  // A grip must have a reversible mapping back to the authored units.
+  if (handle !== undefined && (coordinates?.projection || pos === undefined ||
+      !Object.values(read_coordinate(pos)).every(value => typeof value === 'number'))) {
+    throw new TypeError(`${path}.handle requires a numeric Cartesian pos`)
+  }
+  const point = pos === undefined ? make_point()
+    : coordinate_point(pos, size, measure, coordinates, 'pos')
+  if (!point) return place_fragment(make_fragment({ size: { width: 0, height: 0 } }))
+  const fragment = query.child(element, request, size, index, coordinates ? { coordinates } : undefined)
+  const offset = make_point(point.x - fragment.size.width * align.x,
+    point.y - fragment.size.height * align.y)
+  const placed = place_fragment(fragment, offset)
+  return handle === undefined ? placed : { ...placed, handle: { name: handle, point, coordinates } }
+}
+
 class Group extends Element<GroupProps> {
   static layout(props: GroupProps, query: LayoutQuery) {
     const size = group_size(query)
     const request = make_request({ width: available(size.width), height: available(size.height) })
-    const children = element_children(props.children).map((element, index) => {
-      const { pos, anchor = pos === undefined ? 'start' : 'center' } = element.props
-      const measure = child_measure(element, query, index, size)
-      const { path } = measure
-
-      // Position lengths use the child's local font and the whole group rectangle.
-      // Moving the origin or anchor never changes the child's available-space offer.
-      const point = pos === undefined ? make_point()
-        : coordinate_point(pos, size, measure, undefined, 'pos')!
-      const align = resolve_alignment(anchor, `${path}.anchor`)
-      if (typeof align.x !== 'number' || typeof align.y !== 'number') {
-        throw new TypeError(`${path}.anchor selects a point; use width and height to size the child`)
-      }
-
-      // Preferred child dimensions create sized regions through ordinary layout.
-      // Text reflows, shapes resize, and fitted children can scale drawings.
-      const fragment = query.child(element, request, size, index)
-      const offset = make_point(point.x - fragment.size.width * align.x,
-        point.y - fragment.size.height * align.y)
-      return place_fragment(fragment, offset)
-    })
+    const children = element_children(props.children).map((element, index) =>
+      position_child(element, query, size, request, index))
 
     // Source order is paint order. The canvas owns its size, while fragment bounds
     // retain child overflow, including when an optional canvas clip hides the ink.
@@ -61,5 +73,5 @@ class Group extends Element<GroupProps> {
   }
 }
 
-export { Group }
+export { Group, position_child }
 export type { GroupProps, PositionSpec, Anchor, AnchorValue }

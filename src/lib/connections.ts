@@ -1,26 +1,11 @@
 import { finite } from './checks'
 import type { Connection, Placement } from '../engine/fragment'
-import { make_point, make_transform } from '../engine/geometry'
+import { identity, make_point, placement_transform, transform_point, untransform_point } from '../engine/geometry'
 import type { Clip, Point, Transform } from '../engine/geometry'
 import type { Side } from '../elems/placement'
 
 type PlacedConnection = Readonly<Connection & { transform: Transform }>
 type Port = Readonly<{ point: Point; normal: Point }>
-const identity: Transform = [1, 0, 0, 1, 0, 0]
-
-function transform_point(p: Point, [a, b, c, d, e, f]: Transform): Point {
-  return make_point(a * p.x + c * p.y + e, b * p.x + d * p.y + f)
-}
-
-// Compose the actual placement matrices, preserving rotations and shears instead
-// of replacing a node's outline with its axis-aligned bounding rectangle.
-function placement_transform(parent: Transform, placement: Placement): Transform {
-  const [a, b, c, d, e, f] = parent
-  const [g, h, i, j, k, l] = placement.transform ?? identity
-  const x = k + placement.offset.x, y = l + placement.offset.y
-  return make_transform([a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j,
-    a * x + c * y + e, b * x + d * y + f])
-}
 
 function collect_connections(children: readonly Placement[]): ReadonlyMap<string, PlacedConnection> {
   const nodes = new Map<string, PlacedConnection>()
@@ -48,11 +33,10 @@ function connection_center(node: PlacedConnection): Point {
 
 // Select a side in the node's own coordinates, even on a rotated or flipped node.
 function connection_side(node: PlacedConnection, toward: Point): Side {
-  const [a, b, c, d, e, f] = node.transform, det = a * d - b * c
-  if (!det) throw new RangeError(`Cannot attach to node ${node.id} through a singular transform`)
+  const local = untransform_point(toward, node.transform)
+  if (!local) throw new RangeError(`Cannot attach to node ${node.id} through a singular transform`)
   const { x, y, width, height } = node.boundary
-  const dx = (d * (toward.x - e) - c * (toward.y - f)) / det - x - width / 2
-  const dy = (a * (toward.y - f) - b * (toward.x - e)) / det - y - height / 2
+  const dx = local.x - x - width / 2, dy = local.y - y - height / 2
   return Math.abs(dx) * height >= Math.abs(dy) * width
     ? dx < 0 ? 'left' : 'right' : dy < 0 ? 'top' : 'bottom'
 }

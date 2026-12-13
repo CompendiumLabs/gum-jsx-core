@@ -1568,11 +1568,46 @@ tagged: `{ kind: 'svg', svg, size, fragment, pass }` for an element, or
 `{ kind: 'value', value }` for any other evaluated result, which hosts print
 instead. `layout_element` stops at the fragment and `make_viewport` performs only
 the wrapping. Both `render_element` and `layout_element` return the narrower
-element result when the argument is statically an `Element`.
+element result when the argument is statically an `Element` or `Interact`.
 
 `Page` is the format-independent output boundary, replacing the former `Svg`
 element with the same sizing, background, and clipping behavior. A standalone
 Page or bare element remains sufficient for single-page output.
+
+`Interact` is a top-level description of one parameterized drawing. For example,
+
+```jsx
+<Interact
+  params={{ x: { value: 0.4, min: 0, max: 1, step: 0.01 } }}
+  render={({ x }) => (
+    <Group width={px(400)} height={px(100)}>
+      <Circle pos={[x, 0.5]} handle="dot" width={px(20)} fill={blue} />
+    </Group>
+  )}
+  handles={{ dot: ([x]) => ({ x }) }}
+/>
+```
+
+Evaluate the source once. `make_viewport(model)`, `layout_element(model)` and `render_element(model)`
+use `model.render()`, which returns an ordinary element at `model.defaults`.
+`model.render({ x: 0.7 })` renders a different pose. `model.resolve(overrides)`
+merges with the defaults, snaps to optional positive steps from `min` (or zero)
+and clamps to bounds. Declare finite defaults on the grid and within bounds.
+`model.pose(overrides)` returns `{ element, values }` with the exact resolved
+values passed to the drawing, so hosts can display the same numbers.
+
+For a draggable preview, call `model.grips(fragment)` after layout. Each grip
+has a `name`, a page-space `point` and an `unmap(point)` function returning
+the numeric `pos` units of its Group or Cartesian Graph. Save the grip and
+values at pointer down. Apply the pointer displacement to the original point,
+then call `model.drag(grip.name, grip.unmap(point), start)`. The named inverse
+returns a partial update to `start`. Render the resulting values again.
+For two direct coordinates, `handles={{ dot: ["x", "y"] }}` is shorthand for
+`handles={{ dot: ([x, y]) => ({ x, y }) }}`. The two names must be distinct
+declared parameters. Both forms expose an inverse function in `model.handles`.
+Call it with resolved starting values for a raw patch, for example to round
+pointer input before passing the merged values to `model.pose`.
+Only placement metadata reaches the fragment. Hosts draw the grips separately.
 
 `Document` is an immutable top-level collection of one or more Page children,
 including Slide subclasses and components that adopt Page or Slide through

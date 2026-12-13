@@ -1,14 +1,13 @@
-import { resolve_alignment } from '../lib/composition'
-import { coordinate_point, infer_coordinates } from '../engine/coordinates'
+import { position_child } from './group'
+import { infer_coordinates } from '../engine/coordinates'
 import type { Coordinates, CoordinateSpec } from '../engine/coordinates'
 import { Element, element_children } from '../engine/element'
 import type { ElementProps } from '../engine/element'
-import { make_fragment, place_fragment } from '../engine/fragment'
-import { make_point, make_rect } from '../engine/geometry'
+import { make_fragment } from '../engine/fragment'
+import { make_rect } from '../engine/geometry'
 import type { Size } from '../engine/geometry'
 import { available, make_request, shape_size } from '../engine/layout'
 import type { LayoutQuery } from '../engine/pass'
-import { child_measure } from '../engine/pass'
 import { Projection } from '../engine/projection'
 import type { ProjectionFunction } from '../engine/projection'
 
@@ -38,18 +37,7 @@ function graph_children(elements: readonly Element[], query: LayoutQuery, size: 
 function graph_child(element: Element, query: LayoutQuery, size: Size,
   coordinates: Coordinates, index: number) {
   const request = make_request({ width: available(size.width), height: available(size.height) })
-  const { pos, anchor = pos === undefined ? 'start' : 'center' } = element.props
-  const measure = child_measure(element, query, index, size)
-  const { path } = measure
-  const align = resolve_alignment(anchor, `${path}.anchor`)
-  if (typeof align.x !== 'number' || typeof align.y !== 'number') throw new TypeError('An anchor selects a point')
-  const position = pos === undefined ? make_point()
-    : coordinate_point(pos, size, measure, coordinates, 'pos')
-  if (!position) return place_fragment(make_fragment({ size: { width: 0, height: 0 } }))
-  const fragment = query.child(element, request, size, index, { coordinates })
-  const { x: left, y: top } = position
-  return place_fragment(fragment,
-    make_point(left - align.x * fragment.size.width, top - align.y * fragment.size.height))
+  return position_child(element, query, size, request, index, coordinates)
 }
 
 class Graph extends Element<GraphData, GraphProps> {

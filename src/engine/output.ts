@@ -3,19 +3,10 @@ import { draw_path } from './drawing'
 import type { Drawing } from './drawing'
 import { make_fragment } from './fragment'
 import type { Fragment } from './fragment'
-import { make_point } from './geometry'
+import { identity, make_point, placement_transform } from './geometry'
 import type { Rect, Transform } from './geometry'
 import { transform_path } from './path'
 import type { PathCommand } from './path'
-
-const IDENTITY: Transform = [1, 0, 0, 1, 0, 0]
-
-// Compose each placement into final viewport coordinates before adding outlines.
-function multiply(left: Transform, right: Transform): Transform {
-  const [a, b, c, d, e, f] = left, [g, h, i, j, k, l] = right
-  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j,
-    a * k + c * l + e, b * k + d * l + f]
-}
 
 // Ordinary paths keep a one-pixel stroke through fitting, including empty boxes.
 function debug_box(rect: Rect, content: boolean, transform: Transform): Drawing {
@@ -43,9 +34,7 @@ function prepare_render(fragment: Fragment): Fragment {
       if (node.content) outlines.push(debug_box(node.content, true, transform))
     }
     const children = node.children.map(child => {
-      const [a, b, c, d, e, f] = child.transform ?? IDENTITY
-      const matrix = multiply(transform, [a, b, c, d, e + child.offset.x, f + child.offset.y])
-      const next = visit(child.fragment, matrix)
+      const next = visit(child.fragment, placement_transform(transform, child))
       return next === child.fragment ? child : freeze_owned({ ...child, fragment: next })
     })
     if (!node.debug && children.every((child, index) => child === node.children[index])) return node
@@ -53,7 +42,7 @@ function prepare_render(fragment: Fragment): Fragment {
     return freeze_owned({ ...source, children: freeze_owned(children) })
   }
 
-  const source = visit(fragment, IDENTITY)
+  const source = visit(fragment, identity)
   if (!outlines.length) return fragment
   const overlay = make_fragment({ name: 'DebugOverlay', size: fragment.size, draw: outlines })
   const offset = make_point()

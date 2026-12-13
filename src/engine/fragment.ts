@@ -1,5 +1,7 @@
 import { freeze_owned } from '../lib/immutable'
 import { finite } from '../lib/checks'
+import { copy_coordinates } from './coordinates'
+import type { Coordinates } from './coordinates'
 import { drawing_ink, copy_drawing } from './drawing'
 import type { Drawing } from './drawing'
 import { copy_math_metrics } from './math'
@@ -45,9 +47,14 @@ interface Fragment<Draw = Drawing> {
   readonly connection_scope?: boolean
 }
 
+// Handles live in the parent's coordinate system, independent of the child's
+// anchor, allocation or ink. Callbacks stay with the top-level Interact.
+type HandlePlacement = Readonly<{ name: string; point: Point; coordinates?: Coordinates }>
+
 // A parent owns placement; the same child fragment can have many placements.
 interface Placement<Draw = Drawing> {
   readonly key?: string
+  readonly handle?: HandlePlacement
   readonly fragment: Fragment<Draw>
   readonly offset: Point
   readonly transform?: Transform
@@ -116,8 +123,16 @@ function make_fragment(spec: FragmentSpec): Fragment {
     .filter((entry): entry is [string, number] => entry[1] !== undefined)
     .map(([key, value]) => [key, finite(value, `guide ${key}`)]))
   const draw = (spec.draw ?? []).map(copy_drawing)
-  const children = (spec.children ?? []).map(child =>
-    place_fragment(child.fragment, child.offset, child.transform, child.key))
+  const children = (spec.children ?? []).map(child => {
+    const placed = place_fragment(child.fragment, child.offset, child.transform, child.key)
+    if (!child.handle) return placed
+    const { name, point, coordinates } = child.handle
+    if (typeof name !== 'string' || !name) throw new TypeError('Expected a nonempty handle name')
+    if (coordinates?.projection) throw new TypeError('Handles require Cartesian coordinates')
+    const handle = freeze_owned({ name, point: make_point(point.x, point.y),
+      coordinates: coordinates && copy_coordinates(coordinates) })
+    return freeze_owned({ ...placed, handle })
+  })
 
   // Custom leaves may supply more precise ink; drawing bounds are the default.
   const own_ink = spec.ink === undefined ? union_rects(...draw.map(drawing_ink)) : spec.ink

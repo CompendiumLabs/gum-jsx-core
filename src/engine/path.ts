@@ -136,6 +136,67 @@ function path_bounds(commands: readonly PathCommand[]): Rect | null {
   return make_rect(left, top, right - left, bottom - top)
 }
 
+// Nonzero winding about a point, closing open subpaths as SVG fills do.
+// A curve entirely to the right contributes its net endpoint crossings.
+// Only subdivide when its control hull can contain the point itself.
+function inside_path({ x, y }: Point, commands: readonly PathCommand[]): boolean {
+  const eps = 32 * Number.EPSILON * Math.max(1, Math.abs(x), Math.abs(y))
+  let winding = 0
+  let boundary = false
+  function segment(points: Point[], depth = 0) {
+    if (boundary || points.every(p => p.y < y - eps) || points.every(p => p.y > y + eps)
+      || points.every(p => p.x < x - eps)) return
+    const a = points[0], b = points[points.length - 1]
+    const direction = Number(b.y > y) - Number(a.y > y)
+    if (points.every(p => p.x > x + eps)) {
+      winding += direction
+      return
+    }
+    if (points.length === 2 || depth === 32 ||
+      points.every(p => Math.abs(p.x - x) <= eps && Math.abs(p.y - y) <= eps)) {
+      const dx = b.x - a.x, dy = b.y - a.y
+      const cross = dx * (y - a.y) - dy * (x - a.x)
+      if (Math.abs(cross) <= eps * Math.hypot(dx, dy)) boundary = true
+      else if (direction * cross > 0) winding += direction
+      return
+    }
+
+    // Split a quadratic or cubic at its midpoint with de Casteljau's algorithm.
+    const left = [a], right = [b]
+    while (points.length > 1) {
+      points = points.slice(1).map((p, i) => ({
+        x: (points[i].x + p.x) / 2, y: (points[i].y + p.y) / 2,
+      }))
+      left.push(points[0])
+      right.push(points[points.length - 1])
+    }
+    segment(left, depth + 1)
+    segment(right.reverse(), depth + 1)
+  }
+
+  let first: Point | undefined, current: Point | undefined
+  for (const cmd of commands) {
+    if (cmd.kind === 'M') {
+      if (current && first && current !== first) segment([current, first])
+      first = current = cmd
+    } else if (current && first) {
+      if (cmd.kind === 'Z') {
+        segment([current, first])
+        current = first
+      } else {
+        const points = [current]
+        if ('x1' in cmd) points.push({ x: cmd.x1, y: cmd.y1 })
+        if ('x2' in cmd) points.push({ x: cmd.x2, y: cmd.y2 })
+        segment([...points, cmd])
+        current = cmd
+      }
+    }
+    if (boundary) return true
+  }
+  if (current && first && current !== first) segment([current, first])
+  return boundary || winding !== 0
+}
+
 // Preserve pixel precision: rounding here can change glyphs or small geometry.
 function path_data(commands: readonly PathCommand[], number: (value: number) => string = String): string {
   return commands.map(command => {
@@ -150,5 +211,5 @@ function path_data(commands: readonly PathCommand[], number: (value: number) => 
 }
 
 export { move_to, line_to, quad_to, curve_to, close_path, map_path,
-  copy_path, transform_path, path_bounds, path_data }
+  copy_path, transform_path, path_bounds, inside_path, path_data }
 export type { PathCommand, PathSegment }

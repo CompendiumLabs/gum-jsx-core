@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  Page, Document, Rect, Text, Fonts, LayoutPass, evaluate, make_viewport, layout_document, layout_element, render_element,
+  Page, Document, Interact, Rect, Text, Fonts, LayoutPass, evaluate, make_viewport, layout_document, layout_element, render_element,
   make_request, exact, px, THEMES,
 } from '../src/index'
 import type { Fragment } from '../src/index'
@@ -125,6 +125,50 @@ const tests: Record<string, () => void> = {
       assert.equal(result.kind === 'value' && result.value, plain)
     }
     assert.equal(pass.stats.layouts, 0)
+  },
+
+  'Interact renders one pose by default and supplies pages for a Document'() {
+    const model = evaluate(`
+      <Interact
+        params={{ page: { value: 1, min: 1, max: 3, step: 1 } }}
+        render={({ page }) => <Page width={px(page * 100)} height={px(80)} />}
+      />
+    `)
+    assert.ok(model instanceof Interact)
+    assert.deepEqual(render_element(model).size, { width: 100, height: 80 })
+    const pages = [0, 1.6, 5].map(page => model.render({ page }))
+    const result = layout_element(new Document({ children: pages }))
+    assert.deepEqual(result.pages.map(page => page.size.width), [100, 200, 300])
+    assert.deepEqual(model.defaults, { page: 1 })
+    assert.throws(() => model.render({ page: Infinity }), /finite/)
+    assert.throws(() => model.render({ typo: 2 }), /Unknown Interact parameter/)
+  },
+
+  'Interact maps a rotated anchor into data coordinates and preserves other inputs'() {
+    const model = evaluate(`
+      <Interact
+        params={{ x: { value: 4 }, y: { value: 3 } }}
+        render={({ x, y }) => (
+          <Box padding={px(10)}>
+            <Rotate angle={90}>
+              <Graph width={px(200)} height={px(100)} xlim={[10, 0]} ylim={[-5, 5]}>
+                <Circle pos={[x, y]} anchor="end" handle="dot" width={px(4)} />
+              </Graph>
+            </Rotate>
+          </Box>
+        )}
+        handles={{ dot: ([x]) => ({ x }) }}
+      />
+    `)
+    assert.ok(model instanceof Interact)
+    const { fragment, svg } = render_element(model)
+    const [grip] = model.grips(fragment)
+    assert.equal(grip.name, 'dot')
+    assert.ok(Math.hypot(grip.point.x - 90, grip.point.y - 130) < 1e-9)
+    const [x, y] = grip.unmap({ x: 50, y: 90 })
+    assert.ok(Math.hypot(x - 6, y + 1) < 1e-9)
+    assert.deepEqual(model.drag(grip.name, [x, y], { y: 2 }), { x: 6, y: 2 })
+    assert.ok(!svg.includes('dot'))
   },
 
   'documents snapshot page order and defaults without laying out content'() {

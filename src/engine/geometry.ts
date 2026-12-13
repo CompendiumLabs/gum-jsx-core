@@ -104,6 +104,22 @@ function make_clip(rect: Rect, radius?: RectRadiiValue): Clip {
   return freeze_owned({ ...bounds, radius: clamp_radii(radius, bounds) })
 }
 
+// Include boundary points after a round trip through placement transforms.
+// Only the nearest corner can contain the point in its quarter ellipse.
+function inside_clip(point: Point, clip: Clip): boolean {
+  const { width, height, radius } = clip
+  if (!width || !height) return false
+  const x = point.x - clip.x, y = point.y - clip.y
+  const tolerance = 32 * Number.EPSILON * Math.max(1, width, height, Math.abs(clip.x), Math.abs(clip.y))
+  const dx = Math.min(x, width - x) + tolerance
+  const dy = Math.min(y, height - y) + tolerance
+  if (dx < 0 || dy < 0) return false
+  if (!radius) return true
+  const key = y < height / 2 ? x < width / 2 ? 'tl' : 'tr' : x < width / 2 ? 'bl' : 'br'
+  const r = 'tl' in radius ? radius[key] : radius
+  return dx >= r.x || dy >= r.y || Math.hypot(1 - dx / r.x, 1 - dy / r.y) <= 1
+}
+
 // Share shorthand expansion between layout lengths and numeric data padding.
 function read_insets<T extends Length>(spec: InsetSpec<T>, path = 'padding'): Readonly<Partial<Record<keyof Insets, T>>> {
   if (typeof spec !== 'number' && typeof spec !== 'string' && (spec === null || typeof spec !== 'object')) {
@@ -210,6 +226,29 @@ function make_transform(values: Transform): Transform {
   return freeze_owned([...values]) as Transform
 }
 
+const identity: Transform = [1, 0, 0, 1, 0, 0]
+
+function transform_point(p: Point, [a, b, c, d, e, f]: Transform): Point {
+  return make_point(a * p.x + c * p.y + e, b * p.x + d * p.y + f)
+}
+
+// Apply the child's local transform and offset before its parent's transform.
+function placement_transform(parent: Transform, placement: { offset: Point; transform?: Transform }): Transform {
+  const [a, b, c, d, e, f] = parent
+  const [g, h, i, j, k, l] = placement.transform ?? identity
+  const x = k + placement.offset.x, y = l + placement.offset.y
+  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j,
+    a * x + c * y + e, b * x + d * y + f]
+}
+
+// Undo a placement at a single point. Collapsed placements have no inverse.
+function untransform_point(point: Point, [a, b, c, d, e, f]: Transform): Point | null {
+  const det = a * d - b * c
+  if (!det) return null
+  const x = point.x - e, y = point.y - f
+  return make_point((d * x - c * y) / det, (a * y - b * x) / det)
+}
+
 // Transform in child coordinates, then add the parent's placement offset.
 function transform_rect(rect: Rect | null, offset: PointValue, transform?: Transform): Rect | null {
   if (rect === null) return null
@@ -243,8 +282,9 @@ function transform_rect(rect: Rect | null, offset: PointValue, transform?: Trans
 
 export {
   read_point, make_size, make_point, make_rect, make_clip, make_insets, add_insets, read_insets, resolve_insets,
-  map_radii, clamp_radii,
+  map_radii, clamp_radii, inside_clip,
   deflate_size, inflate_size, bounds_overflow,
+  identity, transform_point, placement_transform, untransform_point,
   union_rects, intersect_rects, make_transform, transform_rect,
 }
 export type { Point, PointValue, Size, Rect, CornerRadii, RectRadii, RectRadiiValue, Clip, Transform, Insets, InsetSpec }

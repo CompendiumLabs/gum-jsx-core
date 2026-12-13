@@ -9,6 +9,7 @@ import type { PageProps } from './elems/page'
 import { render_svg } from './svg'
 import type { SvgOptions } from './svg'
 import { Document } from './document'
+import { Interact } from './interact'
 
 // Source props beat defaults; overrides beat source props, as when a host theme wins.
 // Wrap props configure only the viewport generated around a bare element, such as
@@ -64,7 +65,8 @@ function resolve_pass({ pass, fonts, text_mode = 'path' }: LayoutElementOptions)
 
 // A bare element gets a viewport that hugs it. An existing viewport keeps its
 // layout descriptor and props, including subclasses and adopted page components.
-function make_viewport(element: Element, { defaults = {}, overrides = {}, wrap = {} }: ViewportOptions = {}): Page {
+function make_viewport(value: Element | Interact, { defaults = {}, overrides = {}, wrap = {} }: ViewportOptions = {}): Page {
+  const element = value instanceof Interact ? value.render() : value
   const viewport = is_page(element) ? element
     : new Page({ ...defined(wrap), children: element })
   return new Page(viewport.type, { ...defined(defaults), ...defined(viewport.props), ...defined(overrides) })
@@ -80,19 +82,19 @@ function layout_document(document: Document, options: LayoutElementOptions = {})
 }
 
 // Element to fragment: wrap, then lay out under the caller's request.
-function layout_element(element: Element, options?: LayoutElementOptions): FragmentResult
+function layout_element(element: Element | Interact, options?: LayoutElementOptions): FragmentResult
 function layout_element(document: Document, options?: LayoutElementOptions): DocumentLayoutResult
 function layout_element(value: unknown, options?: LayoutElementOptions): LayoutElementResult
 function layout_element(value: unknown, options: LayoutElementOptions = {}): LayoutElementResult {
   if (value instanceof Document) return layout_document(value, options)
-  if (!(value instanceof Element)) return { kind: 'value', value }
+  if (!(value instanceof Element || value instanceof Interact)) return { kind: 'value', value }
   const pass = resolve_pass(options)
   const fragment = pass.layout(make_viewport(value, options), options.request)
   return { kind: 'fragment', fragment, pass }
 }
 
 // Element to SVG markup, with the realized size for hosts that rasterize or embed.
-function render_element(element: Element, options?: RenderElementOptions): SvgResult
+function render_element(element: Element | Interact, options?: RenderElementOptions): SvgResult
 function render_element(document: Document, options?: RenderElementOptions): DocumentRenderResult
 function render_element(value: unknown, options?: RenderElementOptions): RenderElementResult
 function render_element(value: unknown, options: RenderElementOptions = {}): RenderElementResult {
