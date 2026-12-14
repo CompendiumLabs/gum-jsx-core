@@ -1,7 +1,9 @@
 import { resolve_alignment } from '../lib/composition'
 import type { AlignmentValue } from '../lib/composition'
 import { Element, element_children } from '../engine/element'
-import type { ElementProps } from '../engine/element'
+import type { Child, ElementProps } from '../engine/element'
+import { HandleRef } from '../engine/handle'
+import type { HandleBinding } from '../interact'
 import { make_fragment, place_fragment } from '../engine/fragment'
 import { make_point, make_rect } from '../engine/geometry'
 import { coordinate_point } from '../engine/coordinates'
@@ -17,7 +19,12 @@ import { child_measure } from '../engine/pass'
 type AnchorValue = Exclude<AlignmentValue, 'stretch' | 'fill'>
 type Anchor = AnchorValue | Readonly<{ x?: AnchorValue; y?: AnchorValue }>
   | readonly [x: AnchorValue, y: AnchorValue]
-type PositionSpec = Readonly<{ pos?: CoordinatePosition; anchor?: Anchor; handle?: string }>
+type PositionSpec = Readonly<{
+  pos?: CoordinatePosition
+  anchor?: Anchor
+  handle?: HandleBinding | HandleRef
+  interactive_only?: boolean
+}>
 type GroupProps = ElementProps & Readonly<{ clip?: boolean }>
 
 // A canvas selects its extent before measuring children. Finite offers are used
@@ -30,6 +37,13 @@ function group_size(query: LayoutQuery) {
       + 'or one dimension and aspect')
   }
   return shape_size(query.request, query.sizing)
+}
+
+// Dedicated controls are absent from static layouts, including their ink.
+function positioned_children(children: Child, query: LayoutQuery) {
+  const elements = element_children(children)
+  if (!elements.some(item => item.props.interactive_only)) return elements
+  return query.resource<boolean>('interactive', false) ? elements : elements.filter(item => !item.props.interactive_only)
 }
 
 // Group and Graph share placement. Only Graph supplies a data coordinate
@@ -56,14 +70,14 @@ function position_child(element: Element, query: LayoutQuery, size: Size,
   const offset = make_point(point.x - fragment.size.width * align.x,
     point.y - fragment.size.height * align.y)
   const placed = place_fragment(fragment, offset)
-  return handle === undefined ? placed : { ...placed, handle: { name: handle, point, coordinates } }
+  return handle instanceof HandleRef ? { ...placed, handle: { ref: handle, point, coordinates } } : placed
 }
 
 class Group extends Element<GroupProps> {
   static layout(props: GroupProps, query: LayoutQuery) {
     const size = group_size(query)
     const request = make_request({ width: available(size.width), height: available(size.height) })
-    const children = element_children(props.children).map((element, index) =>
+    const children = positioned_children(props.children, query).map((element, index) =>
       position_child(element, query, size, request, index))
 
     // Source order is paint order. The canvas owns its size, while fragment bounds
@@ -73,5 +87,5 @@ class Group extends Element<GroupProps> {
   }
 }
 
-export { Group, position_child }
+export { Group, position_child, positioned_children }
 export type { GroupProps, PositionSpec, Anchor, AnchorValue }

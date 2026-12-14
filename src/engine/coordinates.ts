@@ -87,6 +87,8 @@ function merge_bounds(bounds: readonly (DataBounds | null)[]): DataBounds | null
 // An explicit capability is a boundary. Nested Graphs/Plots return null, while
 // ordinary transparent composition can report the bounds of its descendants.
 function data_bounds(element: Element): DataBounds | null {
+  // Editor guides must not move the axes when entering or leaving a preview.
+  if (element.props.interactive_only) return null
   if (element.type.data_bounds) return element.type.data_bounds(element)
   function collect(child: Child): (DataBounds | null)[] {
     return child instanceof Element ? [data_bounds(child)]

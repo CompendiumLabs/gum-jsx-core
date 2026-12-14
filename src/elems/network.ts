@@ -20,6 +20,7 @@ import type { BoxProps } from './box'
 import { TextBox } from './document'
 import type { TextBoxProps } from './document'
 import { graph_child, graph_size } from './graph'
+import { positioned_children } from './group'
 import type { GraphProps } from './graph'
 import { arrow_draw, arrow_head_options, head_scope, resolve_arrow_head } from './marks'
 import type { ArrowProps } from './marks'
@@ -146,10 +147,11 @@ class Network extends Element<NetworkProps> {
   static data_bounds() { return null; }
   static layout(props: NetworkProps, query: LayoutQuery) {
     const size = graph_size(query)
-    const elements = element_children(props.children)
+    const elements = positioned_children(props.children, query)
     // Positioned children are nodes or annotations alike; both belong in view.
     const coordinates = query.prepare('coordinates', () => infer_coordinates(elements, props,
-      elements.filter(element => !is_edge(element)).map(element => position_bounds(element.props))))
+      elements.filter(element => !is_edge(element) && !element.props.interactive_only)
+        .map(element => position_bounds(element.props))))
     const children: Placement[] = []
     elements.forEach((element, index) => {
       if (!is_edge(element)) children[index] = graph_child(element, query, size, coordinates, index)

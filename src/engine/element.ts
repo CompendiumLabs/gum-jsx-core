@@ -9,6 +9,7 @@ import type { LayoutQuery } from './pass'
 import type { StyleSpec } from './style'
 import type { DataBounds } from './coordinates'
 import { Projection } from './projection'
+import { HandleRef } from './handle'
 
 type Child = Element | string | number | boolean | null | undefined | readonly Child[]
 type ElementProps = SizeSpec & FitSpec & StyleSpec & FlexSpec & PositionSpec & Readonly<{
@@ -37,9 +38,9 @@ type ElementOptions<Props, Input> = Readonly<{
   data_bounds?: (props: Readonly<Props>) => DataBounds | null
 }>
 
-// Snapshot source data while preserving immutable element and projection identities.
+// Snapshot source data while preserving immutable elements and behavior tokens.
 function copy_data<T>(value: T, active = new Set<object>()): T {
-  if (value instanceof Element || value instanceof Projection) return value
+  if (value instanceof Element || value instanceof Projection || value instanceof HandleRef) return value
   if (typeof value === 'function') {
     throw new TypeError('Define behavior on the element type; source data cannot contain functions')
   }
@@ -58,13 +59,21 @@ function copy_data<T>(value: T, active = new Set<object>()): T {
   return freeze_owned(result) as T
 }
 
+// Extract only the positioned child's updater before snapshotting ordinary data.
+// Reusing props (including component adoption) preserves the original token.
+function copy_props<T extends Partial<ElementProps>>(props: T): T {
+  const { handle } = props
+  if (handle === undefined || handle instanceof HandleRef) return copy_data(props)
+  return copy_data({ ...props, handle: new HandleRef(handle) })
+}
+
 // Snapshot optional defaults once; each instance overrides them with its own data.
 // Construction never measures and leaves parent-readable metadata in source props.
 function define_element<Props extends ElementProps = ElementProps, Input extends ElementProps = Props>(
   name: string, layout: LayoutMethod<Props>, defaults: Partial<Props> = {},
   options: ElementOptions<Props, Input> = {},
 ) {
-  const preset = copy_data(defaults)
+  const preset = copy_props(defaults)
   return class extends Element<Props, Input> {
     static element_name = name
     static defaults = preset
@@ -129,7 +138,7 @@ function element_definition(ctor: ElementClass): ElementDefinition {
   const parent = Object.getPrototypeOf(ctor)
   const inherited = parent === Element || parent.prototype instanceof Element
     ? element_definition(parent).defaults : {}
-  const defaults = copy_data({ ...inherited, ...(Object.hasOwn(ctor, 'defaults') ? ctor.defaults : {}) })
+  const defaults = copy_props({ ...inherited, ...(Object.hasOwn(ctor, 'defaults') ? ctor.defaults : {}) })
   const { layout, normalize, data_bounds, auto_fit } = ctor
   const name = Object.hasOwn(ctor, 'element_name') ? ctor.element_name! : ctor.name
   if (typeof name !== 'string' || !name) throw new TypeError('Element name must be a nonempty string')
@@ -157,7 +166,7 @@ class Element<Props extends ElementProps = ElementProps, Input extends ElementPr
     if (args.length === 2) {
       // Explicit descriptors remain available for protocol adoption and low-level callers.
       this.type = freeze_owned({ ...args[0] })
-      this.props = copy_data(args[1])
+      this.props = copy_props(args[1])
     } else {
       const definition = element_definition(new.target as unknown as ElementClass)
       if (!definition.type) throw new TypeError(`${new.target.name} must define static layout(props, query)`)
@@ -165,7 +174,7 @@ class Element<Props extends ElementProps = ElementProps, Input extends ElementPr
       // Normalize raw input once, then apply source defaults, just like define_element.
       const input = args[0] === undefined ? {} as Input : args[0]
       const source = definition.normalize ? definition.normalize(input) : input
-      this.props = copy_data({ ...definition.defaults, ...source,
+      this.props = copy_props({ ...definition.defaults, ...source,
         ...(input.source_key === undefined ? {} : { source_key: input.source_key }),
       } as Props)
     }

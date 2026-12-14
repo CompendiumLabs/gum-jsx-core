@@ -152,23 +152,22 @@ const tests: Record<string, () => void> = {
           <Box padding={px(10)}>
             <Rotate angle={90}>
               <Graph width={px(200)} height={px(100)} xlim={[10, 0]} ylim={[-5, 5]}>
-                <Circle pos={[x, y]} anchor="end" handle="dot" width={px(4)} />
+                <Circle pos={[x, y]} anchor="end" handle={([x]) => ({ x })} width={px(4)} />
               </Graph>
             </Rotate>
           </Box>
         )}
-        handles={{ dot: ([x]) => ({ x }) }}
       />
     `)
     assert.ok(model instanceof Interact)
     const { fragment, svg } = render_element(model)
     const [grip] = model.grips(fragment)
-    assert.equal(grip.name, 'dot')
+    assert.equal(grip.label, 'Circle')
     assert.ok(Math.hypot(grip.point.x - 90, grip.point.y - 130) < 1e-9)
     const [x, y] = grip.unmap({ x: 50, y: 90 })
     assert.ok(Math.hypot(x - 6, y + 1) < 1e-9)
-    assert.deepEqual(model.drag(grip.name, [x, y], { y: 2 }), { x: 6, y: 2 })
-    assert.ok(!svg.includes('dot'))
+    assert.deepEqual(model.drag(grip, [x, y], { y: 2 }), { x: 6, y: 2 })
+    assert.ok(!svg.includes('handle'))
   },
 
   'documents snapshot page order and defaults without laying out content'() {

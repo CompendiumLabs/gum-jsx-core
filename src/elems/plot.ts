@@ -17,6 +17,7 @@ import type { Fragment, Placement } from '../engine/fragment'
 import { make_point, make_rect, make_size, make_insets, resolve_insets } from '../engine/geometry'
 import type { InsetSpec } from '../engine/geometry'
 import { graph_size, graph_children } from './graph'
+import { positioned_children } from './group'
 import type { GraphProps } from './graph'
 import { available, exact, make_request, shape_size } from '../engine/layout'
 import { Line, Points } from './marks'
@@ -189,7 +190,7 @@ function plot_layout(props: PlotData, query: LayoutQuery): Fragment {
       opacity: query.style.opacity })] }))
   props.meshes.forEach((mesh, i) => add(query.child(mesh, request, inner, 30 + i, context)))
   const data = make_fragment({ name: 'Graph', size: inner,
-    children: graph_children(element_children(props.children), query, inner, coordinates),
+    children: graph_children(positioned_children(props.children, query), query, inner, coordinates),
     clip: (props.clip ?? true) ? plot_rect : undefined })
   add(data)
   const border = resolve_length(props.border_width ?? px(0),

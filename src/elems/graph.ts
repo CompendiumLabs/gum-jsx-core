@@ -1,7 +1,7 @@
-import { position_child } from './group'
+import { position_child, positioned_children } from './group'
 import { infer_coordinates } from '../engine/coordinates'
 import type { Coordinates, CoordinateSpec } from '../engine/coordinates'
-import { Element, element_children } from '../engine/element'
+import { Element } from '../engine/element'
 import type { ElementProps } from '../engine/element'
 import { make_fragment } from '../engine/fragment'
 import { make_rect } from '../engine/geometry'
@@ -57,7 +57,7 @@ class Graph extends Element<GraphData, GraphProps> {
     const coordinates = query.prepare('coordinates', () => ({
       ...infer_coordinates(props.children, props), ...(props.projection ? { projection: props.projection } : {}),
     }))
-    const children = graph_children(element_children(props.children), query, size, coordinates)
+    const children = graph_children(positioned_children(props.children, query), query, size, coordinates)
     const area = make_rect(0, 0, size.width, size.height)
     return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined })
   }

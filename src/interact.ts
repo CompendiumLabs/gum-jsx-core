@@ -1,7 +1,11 @@
 import { Element } from './engine/element'
 import { unmap_point } from './engine/coordinates'
-import { identity, inside_clip, placement_transform, transform_point, untransform_point } from './engine/geometry'
-import type { Point, Transform } from './engine/geometry'
+import { handle_binding } from './engine/handle'
+import {
+  identity, inside_clip, intersect_rects, make_point, make_rect, placement_transform,
+  transform_point, transform_rect, untransform_point,
+} from './engine/geometry'
+import type { Point, Rect, Transform } from './engine/geometry'
 import { inside_path } from './engine/path'
 import type { Fragment } from './engine/fragment'
 import { finite } from './lib/checks'
@@ -11,11 +15,17 @@ type Parameters = Readonly<Record<string, Parameter>>
 type Values = Readonly<Record<string, number>>
 type Inverse = (position: readonly [number, number], start: Values) => Values
 type HandleBinding = Inverse | readonly [x: string, y: string]
-type Grip = Readonly<{ name: string; point: Point; unmap: (point: Point) => readonly [number, number] }>
+type ClipFrame = { fragment: Fragment; matrix: Transform }
+type Grip = Readonly<{
+  label: string
+  point: Point
+  bounds: Rect
+  unmap: (point: Point) => readonly [number, number]
+  update: Inverse
+}>
 type InteractProps = Readonly<{
   params: Parameters
   render: (values: Values) => Element
-  handles?: Readonly<Record<string, HandleBinding>>
 }>
 
 function record(value: unknown, path: string) {
@@ -70,39 +80,45 @@ function parameter(name: string, input: Parameter): Parameter {
 
 // Both forms return the same partial update. Hosts can round pointer input
 // before resolving the patch together with the other values in a pose.
-function handle_inverse(params: Parameters, name: string, binding: HandleBinding): Inverse {
-  const path = `Interact.handles.${name}`
+function handle_inverse(params: Parameters, binding: HandleBinding): Inverse {
   if (typeof binding === 'function') return (position, start) => {
     const patch = binding(position, start)
-    record(patch, `Result of ${path}`)
+    record(patch, 'Handle update')
     return patch
   }
-  const known = (key: string) => typeof key === 'string' && Object.hasOwn(params, key)
-  if (!Array.isArray(binding) || binding.length !== 2 || binding[0] === binding[1]
-    || !known(binding[0]) || !known(binding[1])) {
-    throw new TypeError(`${path} needs a function or two distinct parameter names`)
+  for (const key of binding) {
+    if (!Object.hasOwn(params, key)) throw new TypeError(`Unknown Interact parameter "${key}" in handle`)
   }
   const [x, y] = binding
   return ([u, v]) => ({ [x]: u, [y]: v })
 }
 
-// Like a timeline, an Interact owns callbacks outside the immutable element
-// tree. Every pose is an ordinary element usable in any output format.
+// Hit the artwork, even when the authored anchor is at its edge. Keep
+// targets inside the page and any smaller rectangular clipping frames.
+function grip_bounds(fragment: Fragment, transform: Transform, clips: ClipFrame[], point: Point): Rect {
+  const origin = make_point()
+  const ink = fragment.ink ?? make_rect(0, 0, fragment.size.width, fragment.size.height)
+  let bounds = transform_rect(ink, origin, transform)
+  for (const { fragment: { clip }, matrix } of clips) {
+    if (clip) bounds = intersect_rects(bounds, transform_rect(clip, origin, matrix)!)
+  }
+  return bounds ?? make_rect(point.x, point.y, 0, 0)
+}
+
+// Every pose is an ordinary element usable in any output format.
 class Interact {
   readonly params: Parameters
   readonly defaults: Values
-  readonly handles: Readonly<Record<string, Inverse>>
   readonly #draw: InteractProps['render']
 
-  constructor({ params, render, handles = {} }: InteractProps) {
+  constructor(props: InteractProps) {
+    if ('handles' in props) throw new TypeError('Move Interact.handles bindings to handle on each positioned element')
+    const { params, render } = props
     record(params, 'Interact.params')
-    record(handles, 'Interact.handles')
     if (typeof render !== 'function') throw new TypeError('Interact.render must be a function')
     const entries = Object.entries(params).map(([k, p]) => [k, parameter(k, p)] as const)
     this.params = Object.freeze(Object.fromEntries(entries))
     this.defaults = Object.freeze(Object.fromEntries(entries.map(([k, p]) => [k, p.value])))
-    this.handles = Object.freeze(Object.fromEntries(Object.entries(handles).map(([name, binding]) =>
-      [name, handle_inverse(this.params, name, binding)])))
     this.#draw = render
     Object.freeze(this)
   }
@@ -132,10 +148,9 @@ class Interact {
   }
 
   // Recompute from the start pose on every move, independent of event rate.
-  drag(name: string, position: readonly [number, number], start: Values = this.defaults): Values {
-    if (!Object.hasOwn(this.handles, name)) throw new TypeError(`Unknown Interact handle "${name}"`)
+  drag(grip: Grip, position: readonly [number, number], start: Values = this.defaults): Values {
     const initial = this.resolve(start)
-    const patch = this.handles[name](position, initial)
+    const patch = grip.update(position, initial)
     return this.resolve({ ...initial, ...patch })
   }
 
@@ -143,15 +158,20 @@ class Interact {
   // The inverse uses the exact same frame as the displayed position.
   grips(page: Fragment): readonly Grip[] {
     const grips: Grip[] = []
-    const clips: { fragment: Fragment; matrix: Transform }[] = []
+    const clips: ClipFrame[] = []
     const visit = (parent: Fragment, matrix: Transform) => {
       const { size, clip, clip_path } = parent
       if (clip || clip_path) clips.push({ fragment: parent, matrix })
       for (const child of parent.children) {
         const { handle, fragment } = child
+        if (!handle && !fragment.children.length) continue
+        const transform = placement_transform(matrix, child)
+        const [a, b, c, d] = transform
+        if (a * d === b * c) continue
         if (handle && size.width && size.height) {
-          const { name, coordinates } = handle
-          if (!Object.hasOwn(this.handles, name)) throw new TypeError(`Unknown Interact handle "${name}"`)
+          const { ref, coordinates } = handle
+          const update = handle_inverse(this.params, handle_binding(ref))
+          const label = fragment.connection?.id ?? ref.label ?? fragment.name ?? 'handle'
           const point = transform_point(handle.point, matrix)
           // Test in each clip's own frame. The immediate parent already
           // has the original point, including exact boundary coordinates.
@@ -166,14 +186,11 @@ class Interact {
               const { x, y } = unmap_point(local, coordinates, size)
               return [x, y]
             }
-            grips.push({ name, point, unmap })
+            const bounds = grip_bounds(fragment, transform, clips, point)
+            grips.push({ label, point, bounds, unmap, update })
           }
         }
-        if (fragment.children.length) {
-          const transform = placement_transform(matrix, child)
-          const [a, b, c, d] = transform
-          if (a * d !== b * c) visit(fragment, transform)
-        }
+        if (fragment.children.length) visit(fragment, transform)
       }
       if (clip || clip_path) clips.pop()
     }

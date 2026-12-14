@@ -1581,10 +1581,9 @@ Page or bare element remains sufficient for single-page output.
   params={{ x: { value: 0.4, min: 0, max: 1, step: 0.01 } }}
   render={({ x }) => (
     <Group width={px(400)} height={px(100)}>
-      <Circle pos={[x, 0.5]} handle="dot" width={px(20)} fill={blue} />
+      <Circle pos={[x, 0.5]} width={px(20)} fill={blue} handle={([x]) => ({ x })} />
     </Group>
   )}
-  handles={{ dot: ([x]) => ({ x }) }}
 />
 ```
 
@@ -1596,18 +1595,26 @@ and clamps to bounds. Declare finite defaults on the grid and within bounds.
 `model.pose(overrides)` returns `{ element, values }` with the exact resolved
 values passed to the drawing, so hosts can display the same numbers.
 
-For a draggable preview, call `model.grips(fragment)` after layout. Each grip
-has a `name`, a page-space `point` and an `unmap(point)` function returning
-the numeric `pos` units of its Group or Cartesian Graph. Save the grip and
-values at pointer down. Apply the pointer displacement to the original point,
-then call `model.drag(grip.name, grip.unmap(point), start)`. The named inverse
-returns a partial update to `start`. Render the resulting values again.
-For two direct coordinates, `handles={{ dot: ["x", "y"] }}` is shorthand for
-`handles={{ dot: ([x, y]) => ({ x, y }) }}`. The two names must be distinct
-declared parameters. Both forms expose an inverse function in `model.handles`.
-Call it with resolved starting values for a raw patch, for example to round
-pointer input before passing the merged values to `model.pose`.
-Only placement metadata reaches the fragment. Hosts draw the grips separately.
+Give a positioned child of a Group, Graph, Plot or Network a `handle`.
+Its updater takes `([x, y], start)` and returns the parameters to change.
+For direct coordinates, `handle={["x", "y"]}` is shorthand for
+`handle={([x, y]) => ({ x, y })}`. Both names must be distinct declared
+parameters. The element supplies the entire appearance of the control.
+
+For a live preview, use a separate
+`new LayoutPass({ interactive: { value: true, version: 1 } })`.
+This includes positioned children marked `interactive-only` in JSX
+(`interactive_only` in JavaScript). Ordinary passes omit those children.
+Other draggable elements appear in both layouts.
+
+Call `model.grips(fragment)` after layout. Each grip has a `label`, page-space
+`bounds` for hit testing, the page-space anchor `point` and an `unmap(point)`
+function returning numeric `pos` units. Save the grip and values at pointer
+down. Add pointer displacement to the original anchor, then call
+`model.drag(grip, grip.unmap(point), start)` to get resolved values for the
+next pose. Use `grip.update(position, start)` for the raw partial update.
+Only a token for the binding reaches the element and fragment. The updater
+stays associated with the pose that created it.
 
 `Document` is an immutable top-level collection of one or more Page children,
 including Slide subclasses and components that adopt Page or Slide through

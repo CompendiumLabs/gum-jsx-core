@@ -1,6 +1,7 @@
 import { freeze_owned } from '../lib/immutable'
 import { finite } from '../lib/checks'
 import { copy_coordinates } from './coordinates'
+import { HandleRef } from './handle'
 import type { Coordinates } from './coordinates'
 import { drawing_ink, copy_drawing } from './drawing'
 import type { Drawing } from './drawing'
@@ -48,8 +49,8 @@ interface Fragment<Draw = Drawing> {
 }
 
 // Handles live in the parent's coordinate system, independent of the child's
-// anchor, allocation or ink. Callbacks stay with the top-level Interact.
-type HandlePlacement = Readonly<{ name: string; point: Point; coordinates?: Coordinates }>
+// anchor, allocation or ink. The token identifies this pose's updater.
+type HandlePlacement = Readonly<{ ref: HandleRef; point: Point; coordinates?: Coordinates }>
 
 // A parent owns placement; the same child fragment can have many placements.
 interface Placement<Draw = Drawing> {
@@ -126,10 +127,10 @@ function make_fragment(spec: FragmentSpec): Fragment {
   const children = (spec.children ?? []).map(child => {
     const placed = place_fragment(child.fragment, child.offset, child.transform, child.key)
     if (!child.handle) return placed
-    const { name, point, coordinates } = child.handle
-    if (typeof name !== 'string' || !name) throw new TypeError('Expected a nonempty handle name')
+    const { ref, point, coordinates } = child.handle
+    if (!(ref instanceof HandleRef)) throw new TypeError('Expected a handle token')
     if (coordinates?.projection) throw new TypeError('Handles require Cartesian coordinates')
-    const handle = freeze_owned({ name, point: make_point(point.x, point.y),
+    const handle = freeze_owned({ ref, point: make_point(point.x, point.y),
       coordinates: coordinates && copy_coordinates(coordinates) })
     return freeze_owned({ ...placed, handle })
   })
