@@ -3,7 +3,7 @@ import type { AlignmentValue } from '../lib/composition'
 import { Element, element_children } from '../engine/element'
 import type { Child, ElementProps } from '../engine/element'
 import { HandleRef } from '../engine/handle'
-import type { HandleBinding } from '../interact'
+import type { HandleBinding, HandleInverse } from '../interact'
 import { make_fragment, place_fragment } from '../engine/fragment'
 import { make_point, make_rect } from '../engine/geometry'
 import { coordinate_point } from '../engine/coordinates'
@@ -25,7 +25,20 @@ type PositionSpec = Readonly<{
   handle?: HandleBinding | HandleRef
   interactive_only?: boolean
 }>
-type GroupProps = ElementProps & Readonly<{ clip?: boolean }>
+type GroupProps = ElementProps & Readonly<{ clip?: boolean; drag?: HandleInverse | HandleRef }>
+
+// Only canvases interpret drag. Keep the updater out of immutable source data.
+function canvas_props<T extends GroupProps>(props: T): T {
+  const { drag } = props
+  if (drag === undefined || drag instanceof HandleRef) return props
+  if (typeof drag !== 'function') throw new TypeError('drag needs an updater function')
+  return { ...props, drag: new HandleRef(drag) }
+}
+
+// The canvas owns the gesture, in the same frame used to position its children.
+function drag_frame({ drag }: GroupProps, coordinates?: Coordinates) {
+  return drag instanceof HandleRef ? { ref: drag, coordinates } : undefined
+}
 
 // A canvas selects its extent before measuring children. Finite offers are used
 // in full; a preferred aspect can derive a missing axis. There is no child-sized
@@ -74,6 +87,7 @@ function position_child(element: Element, query: LayoutQuery, size: Size,
 }
 
 class Group extends Element<GroupProps> {
+  static normalize = canvas_props
   static layout(props: GroupProps, query: LayoutQuery) {
     const size = group_size(query)
     const request = make_request({ width: available(size.width), height: available(size.height) })
@@ -83,9 +97,9 @@ class Group extends Element<GroupProps> {
     // Source order is paint order. The canvas owns its size, while fragment bounds
     // retain child overflow, including when an optional canvas clip hides the ink.
     const clip = props.clip ? make_rect(0, 0, size.width, size.height) : undefined
-    return make_fragment({ size, children, clip })
+    return make_fragment({ size, children, clip, drag: drag_frame(props) })
   }
 }
 
-export { Group, position_child, positioned_children }
+export { Group, canvas_props, drag_frame, position_child, positioned_children }
 export type { GroupProps, PositionSpec, Anchor, AnchorValue }

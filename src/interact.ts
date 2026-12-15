@@ -6,7 +6,7 @@ import {
   transform_point, transform_rect, untransform_point,
 } from './engine/geometry'
 import type { Point, Rect, Transform } from './engine/geometry'
-import { inside_path } from './engine/path'
+import { inside_path, path_bounds } from './engine/path'
 import type { Fragment } from './engine/fragment'
 import { finite } from './lib/checks'
 
@@ -15,14 +15,14 @@ type Parameters = Readonly<Record<string, Parameter>>
 type Values = Readonly<Record<string, number>>
 type Inverse = (position: readonly [number, number], start: Values) => Values
 type HandleBinding = Inverse | readonly [x: string, y: string]
-type ClipFrame = { fragment: Fragment; matrix: Transform }
+type ClipFrame = Pick<Fragment, 'clip' | 'clip_path'> & { matrix: Transform }
 type Grip = Readonly<{
   label: string
   point: Point
   bounds: Rect
   unmap: (point: Point) => readonly [number, number]
   update: Inverse
-}>
+} & ({ kind: 'handle' } | { kind: 'drag'; contains: (point: Point) => boolean })>
 type InteractProps = Readonly<{
   params: Parameters
   render: (values: Values) => Element
@@ -93,16 +93,54 @@ function handle_inverse(params: Parameters, binding: HandleBinding): Inverse {
   return ([u, v]) => ({ [x]: u, [y]: v })
 }
 
-// Hit the artwork, even when the authored anchor is at its edge. Keep
-// targets inside the page and any smaller rectangular clipping frames.
-function grip_bounds(fragment: Fragment, transform: Transform, clips: ClipFrame[], point: Point): Rect {
+// Bound the hit area in page space. A clip can hide the canvas origin
+// while leaving most of the canvas available for dragging.
+function grip_bounds(area: Rect, transform: Transform, clips: ClipFrame[]): Rect | null {
   const origin = make_point()
-  const ink = fragment.ink ?? make_rect(0, 0, fragment.size.width, fragment.size.height)
-  let bounds = transform_rect(ink, origin, transform)
-  for (const { fragment: { clip }, matrix } of clips) {
+  let bounds = transform_rect(area, origin, transform)
+  for (const { clip, clip_path, matrix } of clips) {
     if (clip) bounds = intersect_rects(bounds, transform_rect(clip, origin, matrix)!)
+    if (clip_path) {
+      const rect = path_bounds(clip_path)
+      if (!rect) return null
+      bounds = intersect_rects(bounds, transform_rect(rect, origin, matrix)!)
+    }
   }
-  return bounds ?? make_rect(point.x, point.y, 0, 0)
+  return bounds
+}
+
+// Test each clip in its own frame. Use an exact local anchor when available.
+function visible(point: Point, clips: ClipFrame[], frame?: Transform, anchor?: Point) {
+  return clips.every(({ clip, clip_path, matrix }) => {
+    const local = matrix === frame && anchor ? anchor : untransform_point(point, matrix)!
+    return (!clip || inside_clip(local, clip)) && (!clip_path || inside_path(local, clip_path))
+  })
+}
+
+// Use the canvas origin as a reference, so the same host gesture that moves
+// an anchor yields a vector here. Only the directed spans affect displacement.
+function canvas_grip(params: Parameters, fragment: Fragment, matrix: Transform, clips: ClipFrame[]): Grip | null {
+  const { drag, size: { width, height } } = fragment
+  if (!drag || !width || !height) return null
+  const area = make_rect(0, 0, width, height)
+  const bounds = grip_bounds(area, matrix, clips)
+  if (!bounds) return null
+
+  const { ref, coordinates: coord } = drag
+  const sx = coord ? (coord.xlim[1] - coord.xlim[0]) * (coord.flip_x ? -1 : 1) : 1
+  const sy = coord ? (coord.ylim[1] - coord.ylim[0]) * (coord.flip_y ? -1 : 1) : 1
+  const point = transform_point(make_point(), matrix)
+  const unmap: Grip['unmap'] = target => {
+    const { x, y } = untransform_point(target, matrix)!
+    return [x === 0 ? 0 : x / width * sx, y === 0 ? 0 : y / height * sy]
+  }
+
+  // Keep only the clipping geometry, without retaining the page tree.
+  const frames = clips.slice()
+  const contains = (p: Point) => inside_clip(untransform_point(p, matrix)!, area) && visible(p, frames)
+  const update = handle_inverse(params, handle_binding(ref))
+  const label = fragment.connection?.id ?? fragment.name ?? 'drag'
+  return { kind: 'drag', label, point, bounds, unmap, update, contains }
 }
 
 // Every pose is an ordinary element usable in any output format.
@@ -157,14 +195,20 @@ class Interact {
   // Resolve one grip per placement, even when several share a fragment.
   // The inverse uses the exact same frame as the displayed position.
   grips(page: Fragment): readonly Grip[] {
+    const drags: Grip[] = []
     const grips: Grip[] = []
     const clips: ClipFrame[] = []
     const visit = (parent: Fragment, matrix: Transform) => {
       const { size, clip, clip_path } = parent
-      if (clip || clip_path) clips.push({ fragment: parent, matrix })
+      if (clip || clip_path) clips.push({ clip, clip_path, matrix })
+      if (parent.drag) {
+        const grip = canvas_grip(this.params, parent, matrix, clips)
+        if (grip) drags.push(grip)
+      }
       for (const child of parent.children) {
         const { handle, fragment } = child
-        if (!handle && !fragment.children.length) continue
+        const descend = fragment.drag || fragment.children.length
+        if (!handle && !descend) continue
         const transform = placement_transform(matrix, child)
         const [a, b, c, d] = transform
         if (a * d === b * c) continue
@@ -173,29 +217,26 @@ class Interact {
           const update = handle_inverse(this.params, handle_binding(ref))
           const label = fragment.connection?.id ?? ref.label ?? fragment.name ?? 'handle'
           const point = transform_point(handle.point, matrix)
-          // Test in each clip's own frame. The immediate parent already
-          // has the original point, including exact boundary coordinates.
-          const visible = clips.every(({ fragment: { clip, clip_path }, matrix: frame }) => {
-            const local = frame === matrix ? handle.point : untransform_point(point, frame)!
-            return (!clip || inside_clip(local, clip)) && (!clip_path || inside_path(local, clip_path))
-          })
-          if (visible) {
+          if (visible(point, clips, matrix, handle.point)) {
             const unmap: Grip['unmap'] = target => {
               const local = untransform_point(target, matrix)!
               if (!coordinates) return [local.x / size.width, local.y / size.height]
               const { x, y } = unmap_point(local, coordinates, size)
               return [x, y]
             }
-            const bounds = grip_bounds(fragment, transform, clips, point)
-            grips.push({ label, point, bounds, unmap, update })
+            const ink = fragment.ink ?? make_rect(0, 0, fragment.size.width, fragment.size.height)
+            const bounds = grip_bounds(ink, transform, clips) ?? make_rect(point.x, point.y, 0, 0)
+            grips.push({ kind: 'handle', label, point, bounds, unmap, update })
           }
         }
-        if (fragment.children.length) visit(fragment, transform)
+        if (descend) visit(fragment, transform)
       }
       if (clip || clip_path) clips.pop()
     }
     visit(page, identity)
-    return grips
+    // Hosts paint back to front. Nested canvases take precedence over their
+    // parents, and positioned controls remain reachable over every canvas.
+    return [...drags, ...grips]
   }
 }
 

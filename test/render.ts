@@ -170,6 +170,40 @@ const tests: Record<string, () => void> = {
     assert.ok(!svg.includes('handle'))
   },
 
+  'Interact measures drags in each canvas behind positioned handles'() {
+    const model = evaluate(`
+      <Interact
+        params={{ x: { value: 2 }, y: { value: 3 } }}
+        render={({ x, y }) => (
+          <Group width={px(220)} height={px(120)} drag={([x, y]) => ({ x, y })}>
+            <Plot
+              axis={false} margin={px(10)} xlim={[x + 5, x - 5]} ylim={[y - 3, y + 3]}
+              drag={([dx, dy], start) => ({ x: start.x - dx, y: start.y - dy })}
+            >
+              <Circle pos={[x, y]} width={px(8)} handle={["x", "y"]} />
+            </Plot>
+          </Group>
+        )}
+      />
+    `)
+    assert.ok(model instanceof Interact)
+    const { element, values } = model.pose({ x: 15, y: 26 })
+    const [canvas, plot, dot] = model.grips(layout_element(element).fragment)
+    assert.equal(canvas.kind, 'drag')
+    assert.deepEqual(canvas.unmap({ x: 110, y: 30 }), [0.5, 0.25])
+
+    // The plot excludes its margins. Right and down decrease both data axes.
+    assert.equal(plot.kind, 'drag')
+    assert.deepEqual(plot.bounds, { x: 10, y: 10, width: 200, height: 100 })
+    assert.ok(plot.contains(dot.point) && !plot.contains({ x: 5, y: 60 }))
+    assert.deepEqual(plot.unmap(plot.point), [0, 0])
+    const delta = plot.unmap({ x: plot.point.x + 100, y: plot.point.y + 25 })
+    assert.deepEqual(delta, [-5, -1.5])
+    assert.deepEqual(model.drag(plot, delta, values), { x: 20, y: 27.5 })
+    assert.equal(dot.kind, 'handle')
+    assert.deepEqual(dot.unmap(dot.point), [15, 26])
+  },
+
   'documents snapshot page order and defaults without laying out content'() {
     const page = new Page({ children: new Rect({ width: px(20), height: px(10) }) })
     const children = [page]

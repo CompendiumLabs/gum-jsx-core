@@ -17,7 +17,7 @@ import type { Fragment, Placement } from '../engine/fragment'
 import { make_point, make_rect, make_size, make_insets, resolve_insets } from '../engine/geometry'
 import type { InsetSpec } from '../engine/geometry'
 import { graph_size, graph_children } from './graph'
-import { positioned_children } from './group'
+import { canvas_props, drag_frame, positioned_children } from './group'
 import type { GraphProps } from './graph'
 import { available, exact, make_request, shape_size } from '../engine/layout'
 import { Line, Points } from './marks'
@@ -137,7 +137,7 @@ function plot_data(input: PlotProps): PlotData {
     }
   }
   // Callback-bearing options have been consumed by the part constructors.
-  return { ...props, coordinates, axes, meshes,
+  return { ...canvas_props(props), coordinates, axes, meshes,
     title_element: title === undefined ? undefined : text_element(title,
       { font_size: em(1.35), ...title_style }),
     x_label: xlabel === undefined ? undefined : text_element(xlabel, { ...label_style, ...xlabel_style }),
@@ -191,7 +191,7 @@ function plot_layout(props: PlotData, query: LayoutQuery): Fragment {
   props.meshes.forEach((mesh, i) => add(query.child(mesh, request, inner, 30 + i, context)))
   const data = make_fragment({ name: 'Graph', size: inner,
     children: graph_children(positioned_children(props.children, query), query, inner, coordinates),
-    clip: (props.clip ?? true) ? plot_rect : undefined })
+    clip: (props.clip ?? true) ? plot_rect : undefined, drag: drag_frame(props, coordinates) })
   add(data)
   const border = resolve_length(props.border_width ?? px(0),
     query.measure, Math.min(inner.width, inner.height), 'border_width')

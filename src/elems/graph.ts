@@ -1,8 +1,8 @@
-import { position_child, positioned_children } from './group'
+import { canvas_props, drag_frame, position_child, positioned_children } from './group'
+import type { GroupProps } from './group'
 import { infer_coordinates } from '../engine/coordinates'
 import type { Coordinates, CoordinateSpec } from '../engine/coordinates'
 import { Element } from '../engine/element'
-import type { ElementProps } from '../engine/element'
 import { make_fragment } from '../engine/fragment'
 import { make_rect } from '../engine/geometry'
 import type { Size } from '../engine/geometry'
@@ -11,8 +11,8 @@ import type { LayoutQuery } from '../engine/pass'
 import { Projection } from '../engine/projection'
 import type { ProjectionFunction } from '../engine/projection'
 
-type GraphProps = ElementProps & CoordinateSpec & Readonly<{
-  clip?: boolean; projection?: Projection | ProjectionFunction
+type GraphProps = GroupProps & CoordinateSpec & Readonly<{
+  projection?: Projection | ProjectionFunction
 }>
 type GraphData = Omit<GraphProps, 'projection'> & Readonly<{ projection?: Projection }>
 
@@ -45,7 +45,7 @@ class Graph extends Element<GraphData, GraphProps> {
     if (projection !== undefined && !props.coord && (!props.xlim || !props.ylim)) {
       throw new TypeError('Graph projection needs explicit xlim and ylim (or coord) in projected space')
     }
-    return { ...props, ...(projection === undefined ? {} : {
+    return { ...canvas_props(props), ...(projection === undefined ? {} : {
       projection: projection instanceof Projection ? projection : new Projection(projection),
     }) }
   }
@@ -59,7 +59,8 @@ class Graph extends Element<GraphData, GraphProps> {
     }))
     const children = graph_children(positioned_children(props.children, query), query, size, coordinates)
     const area = make_rect(0, 0, size.width, size.height)
-    return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined })
+    return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined,
+      drag: drag_frame(props, coordinates) })
   }
 }
 

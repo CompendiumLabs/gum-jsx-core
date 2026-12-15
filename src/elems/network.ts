@@ -20,7 +20,7 @@ import type { BoxProps } from './box'
 import { TextBox } from './document'
 import type { TextBoxProps } from './document'
 import { graph_child, graph_size } from './graph'
-import { positioned_children } from './group'
+import { canvas_props, drag_frame, positioned_children } from './group'
 import type { GraphProps } from './graph'
 import { arrow_draw, arrow_head_options, head_scope, resolve_arrow_head } from './marks'
 import type { ArrowProps } from './marks'
@@ -144,6 +144,7 @@ function edge_fragment(props: EdgeData, query: LayoutQuery, nodes: ReadonlyMap<s
 
 class Network extends Element<NetworkProps> {
   static defaults: Partial<NetworkProps> = { padding: 0.2 }
+  static normalize = canvas_props
   static data_bounds() { return null; }
   static layout(props: NetworkProps, query: LayoutQuery) {
     const size = graph_size(query)
@@ -168,7 +169,7 @@ class Network extends Element<NetworkProps> {
     })
     const area = make_rect(0, 0, size.width, size.height)
     return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined,
-      connection_scope: true })
+      connection_scope: true, drag: drag_frame(props, coordinates) })
   }
 }
 

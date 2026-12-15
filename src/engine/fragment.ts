@@ -39,6 +39,8 @@ interface Fragment<Draw = Drawing> {
   readonly outset?: Insets
   readonly draw: readonly Draw[]
   readonly children: readonly Placement<Draw>[]
+  // A drag covers this allocation, independent of child ink or overflow.
+  readonly drag?: HandleFrame
   readonly content?: Rect
   readonly clip?: Clip
   // Local nonzero-winding path; intersects clip when both are present.
@@ -50,7 +52,8 @@ interface Fragment<Draw = Drawing> {
 
 // Handles live in the parent's coordinate system, independent of the child's
 // anchor, allocation or ink. The token identifies this pose's updater.
-type HandlePlacement = Readonly<{ ref: HandleRef; point: Point; coordinates?: Coordinates }>
+type HandleFrame = Readonly<{ ref: HandleRef; coordinates?: Coordinates }>
+type HandlePlacement = HandleFrame & Readonly<{ point: Point }>
 
 // A parent owns placement; the same child fragment can have many placements.
 interface Placement<Draw = Drawing> {
@@ -74,6 +77,7 @@ type FragmentSpec = Readonly<{
   outset?: Insets
   draw?: readonly Drawing[]
   children?: readonly Placement[]
+  drag?: HandleFrame
   content?: Rect
   clip?: Clip
   clip_path?: readonly PathCommand[]
@@ -116,6 +120,13 @@ function transform_guides(guides: Guides, y: number, scale = 1): Guides {
     .map(([key, value]) => [key, finite(y + scale * value, `guide ${key}`)])))
 }
 
+// Both canvas deltas and positioned handles need a reversible coordinate frame.
+function copy_frame({ ref, coordinates }: HandleFrame): HandleFrame {
+  if (!(ref instanceof HandleRef)) throw new TypeError('Expected a handle token')
+  if (coordinates?.projection) throw new TypeError('drag and handle require Cartesian coordinates')
+  return { ref, coordinates: coordinates && copy_coordinates(coordinates) }
+}
+
 // Own drawing and placement data, then aggregate geometry once during layout.
 // Overflow uses unclipped content; ink is intersected with this fragment's clip.
 function make_fragment(spec: FragmentSpec): Fragment {
@@ -127,11 +138,8 @@ function make_fragment(spec: FragmentSpec): Fragment {
   const children = (spec.children ?? []).map(child => {
     const placed = place_fragment(child.fragment, child.offset, child.transform, child.key)
     if (!child.handle) return placed
-    const { ref, point, coordinates } = child.handle
-    if (!(ref instanceof HandleRef)) throw new TypeError('Expected a handle token')
-    if (coordinates?.projection) throw new TypeError('Handles require Cartesian coordinates')
-    const handle = freeze_owned({ ref, point: make_point(point.x, point.y),
-      coordinates: coordinates && copy_coordinates(coordinates) })
+    const { point } = child.handle
+    const handle = freeze_owned({ ...copy_frame(child.handle), point: make_point(point.x, point.y) })
     return freeze_owned({ ...placed, handle })
   })
 
@@ -187,6 +195,7 @@ function make_fragment(spec: FragmentSpec): Fragment {
     overflow: bounds_overflow(size, bounds),
     ...(Object.values(outset).some(Boolean) ? { outset } : {}),
     draw: freeze_owned(draw), children: freeze_owned(children),
+    ...(spec.drag === undefined ? {} : { drag: freeze_owned(copy_frame(spec.drag)) }),
     ...(content === undefined ? {} : { content }),
     ...(clip === undefined ? {} : { clip }),
     ...(clip_path === undefined ? {} : { clip_path }),
@@ -220,7 +229,7 @@ function source_fragment(fragment: Fragment, source_key: string | undefined): Fr
   if (source_key === undefined || fragment.source_key === source_key) return fragment
   const result: Fragment = fragment.source_key === undefined
     ? { ...fragment, source_key }
-    : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined,
+    : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined, drag: undefined,
       draw: freeze_owned([]), children: freeze_owned([place_fragment(
         fragment_metadata(fragment, { connection: undefined }),
       )]) }

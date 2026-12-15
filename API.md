@@ -872,6 +872,7 @@ Rect fills the canvas and paints behind the other children.
 | Group `width`, `height`, `min_width`, etc. | Shared sizing for the canvas; independent of child bounds. |
 | Group `aspect` | Optional preferred width/height ratio, using the same sizing rules as shapes. |
 | Group `clip` | Clip painted ink to the canvas rectangle, default false; overflow is retained. |
+| Group `drag` | Receive movement anywhere on the canvas in fractions of its width and height. |
 | Child `pos` | Position as `[x, y]` or `{x, y}` lengths, default `[0, 0]`. Fractions reference the corresponding full canvas axis; negatives and values outside the canvas are allowed. |
 | Child `anchor` | The point of the child's allocated box placed at `pos`. Default `"center"` when `pos` is supplied, or `"start"` (top-left) when absent. Accepts `"start"`, `"center"`, `"end"`, a number from 0 to 1, or `{x,y}` / `[x,y]` with these values. |
 | Child `width`, `height`, etc. | Ordinary sizing, resolved against the canvas. Use these to define a text region or shape size. |
@@ -1595,11 +1596,31 @@ and clamps to bounds. Declare finite defaults on the grid and within bounds.
 `model.pose(overrides)` returns `{ element, values }` with the exact resolved
 values passed to the drawing, so hosts can display the same numbers.
 
-Give a positioned child of a Group, Graph, Plot or Network a `handle`.
+Give a positioned child of a Group, Graph, Plot, BarPlot or Network a `handle`.
 Its updater takes `([x, y], start)` and returns the parameters to change.
 For direct coordinates, `handle={["x", "y"]}` is shorthand for
 `handle={([x, y]) => ({ x, y })}`. Both names must be distinct declared
 parameters. The element supplies the entire appearance of the control.
+
+For a gesture anywhere on the canvas, give the container a `drag` function.
+It takes `([dx, dy], start)` and returns a partial parameter update. The pair
+is the total displacement since pointer down in the units of a child's numeric
+`pos`. For example, a graph centered on `cx` and `cy` can pan under the pointer.
+
+```jsx
+<Graph
+  xlim={[cx - 5, cx + 5]} ylim={[cy - 3, cy + 3]} clip
+  drag={([dx, dy]) => ({ cx: cx - dx, cy: cy - dy })}
+>
+  <Circle pos={[x, y]} width={px(20)} fill={blue} handle={["x", "y"]} />
+</Graph>
+```
+
+Group measures fractions, positive right and down. The Cartesian containers
+use their resolved data spans, respecting reversed limits and axis flips.
+Plot and BarPlot use the inner data area. A custom projection has no inverse,
+so wrap a projected Graph in a Group to drag in fractions. The binding adds
+no children or ink.
 
 For a live preview, use a separate
 `new LayoutPass({ interactive: { value: true, version: 1 } })`.
@@ -1608,11 +1629,19 @@ This includes positioned children marked `interactive-only` in JSX
 Other draggable elements appear in both layouts.
 
 Call `model.grips(fragment)` after layout. Each grip has a `label`, page-space
-`bounds` for hit testing, the page-space anchor `point` and an `unmap(point)`
-function returning numeric `pos` units. Save the grip and values at pointer
-down. Add pointer displacement to the original anchor, then call
-`model.drag(grip, grip.unmap(point), start)` to get resolved values for the
-next pose. Use `grip.update(position, start)` for the raw partial update.
+`bounds` and a page-space reference `point`. Grips are ordered back to front,
+with canvas drags first and positioned handles last. Test in reverse order.
+
+- For `kind === "handle"`, target the artwork's bounds. The reference is
+  the positioned anchor and `unmap` returns its new coordinates.
+- For `kind === "drag"`, use `grip.contains(pagePoint)` to respect transforms
+  and clipping. The reference is the canvas origin and `unmap` returns
+  displacement. The origin itself can lie outside the visible region.
+
+Save the grip, starting parameter values and page scale at pointer down.
+For both kinds, add the total page-space pointer displacement to `grip.point`,
+then call `model.drag(grip, grip.unmap(target), start)` to get resolved values
+for the next pose. Use `grip.update(pair, start)` for the raw partial update.
 Only a token for the binding reaches the element and fragment. The updater
 stays associated with the pose that created it.
 
