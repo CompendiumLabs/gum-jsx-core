@@ -3,7 +3,8 @@ import { freeze_owned } from '../lib/immutable'
 import { nonnegative } from '../lib/checks'
 import { Element } from './element'
 import { Fonts } from './fonts'
-import { fragment_metadata, source_fragment } from './fragment'
+import { element_target } from './target'
+import { fragment_metadata, source_fragment, with_hit } from './fragment'
 import type { Fragment } from './fragment'
 import { make_rect } from './geometry'
 import { finish_size, make_request, prepare_request, resolve_sizing } from './layout'
@@ -208,6 +209,9 @@ class LayoutPass {
         else {
           this.#layouts++
           result = element.type.layout(element, query)
+          // Bind before fitting so the picker follows the same transform as the drawing.
+          const target = element_target(element.props, result.size, measure)
+          if (target) result = with_hit(result, target)
         }
         const size = finish_size(result.size, prepared, sizing)
         if (size.width !== result.size.width || size.height !== result.size.height) {

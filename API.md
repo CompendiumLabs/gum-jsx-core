@@ -969,7 +969,8 @@ or baselines. Keep padding around labels near clipped viewport edges. An inherit
 halo can be disabled with `halo_color: 'none'`, and scoped options such as
 `label-halo-color` and `title-halo-width` configure generated text.
 
-Live and mixed modes retain selectable foreground text with path halos. Color
+In live and mixed modes, SVG retains selectable foreground text with path halos.
+The GPU backend strokes the same positioned glyphs it uses for the fill. Color
 emoji have no outline and receive no halo. Math glyphs and rules do not yet
 support halos. Opacity follows the existing per-drawing semantics: overlapping
 translucent halos and foregrounds can accumulate alpha.
@@ -1086,6 +1087,15 @@ returns readonly `FontSource` snapshots with `family`, `weight`, `style`, and
 Browser hosts register these using `FontFace` and `document.fonts`, then await
 the faces they need. Calling `Fonts.load()` only loads Fontkit's measurement
 data. Source snapshots can be edited without changing the font registry.
+
+For native glyph rendering, an ordinary `MeasuredFont` can supply a stable
+`font_data()` function that returns a fresh `ArrayBuffer` of the face used for
+shaping. The built-in `Fonts` provider supplies it for both byte and URL
+registrations. Output backends can call `glyph_run(draw)` from
+`@gum-jsx/core/output` on an in-memory live fill or its halo to get the shared
+`text` drawing, local baseline `origin`, and `font_data` reader. The association
+is local to the core instance and omitted from JSON. Other drawings return
+`undefined`. Vector backends can still read the halo path via `commands`.
 
 `MeasuredFont.face` optionally describes the actual selected face as
 `{ family, weight, style, oblique }`. Built-in fonts supply it; `oblique` identifies
@@ -1575,6 +1585,58 @@ element result when the argument is statically an `Element` or `Interact`.
 element with the same sizing, background, and clipping behavior. A standalone
 Page or bare element remains sufficient for single-page output.
 
+### Clicks and hover
+
+Give a laid-out element a `click`, `enter`, `hover` or `leave` callback. A live
+React SVG or GPU canvas dispatches one callback per event to the topmost
+eligible target. The callback receives a Gum `Hit`. Static exports ignore these
+bindings. Handlers stay in memory behind opaque tokens.
+
+```jsx
+<Circle width={px(16)} click={() => select("London")} />
+<Points points={places} point-size={px(8)}
+  click={({ index }) => select(places[index])} />
+<Polyline points={route} hit-padding={px(6)} click={() => selectRoute(route)} />
+```
+
+Use `hit_id`, `hit_area` and `hit_padding` in constructor props. An element with
+only a `hit_id` participates in queries without automatic dispatch. Elements
+with neither callbacks nor a `hit_id` are skipped.
+
+- Rectangles and ellipses include their interiors. Paths follow fills and
+  strokes. Stroke tests approximate curves to a tenth of a page pixel, use
+  round caps and joins, and include dash gaps.
+- Text and containers use their measured bounds by default. Use
+  `hit-area="bounds"` for a rectangular target or `hit-area="center"` with
+  padding or query tolerance for a point target. Padding adds to the target in
+  page pixels. Ancestor transforms and clips apply to every placement.
+- `Points` and `Bars` report the original input `index` for each item, even
+  when the layout omitted earlier samples.
+
+For a custom host or an overlap menu, query the same geometry directly.
+
+```ts
+const picker = create_picker(fragment)
+const hits = picker.hits({ x, y }, 6)
+```
+
+`hits(point, tolerance = 0)` returns all matches in front-to-back order
+without invoking callbacks. Each hit includes the owning `fragment`, optional
+`placement`, paint-order `occurrence`, page `point`, target-local `local`,
+`distance` in page pixels, and optional `id` and `index`. The ID defaults to
+the element ID or source key. Distance is zero inside a filled area or box,
+and measures from the centerline for strokes and the center for point targets.
+
+Custom hosts can use `picker.click(point)`, `picker.move(point)` and
+`picker.move(null)` for dispatch. Moving between targets sends leave and enter,
+then hover. Each picker owns its hover state. `picker.update(nextFragment)`
+switches to a new drawing, and pickers on the same fragment share a spatial
+index. For low-level drawing, pass `hit: { id, index, area, padding, click }`
+to `make_fragment` or use `with_hit(fragment, { id, area: "bounds" })` to
+attach a target to cached geometry. All fields are optional.
+
+### Interactive parameters
+
 `Interact` is a top-level description of one parameterized drawing. For example,
 
 ```jsx
@@ -1644,6 +1706,8 @@ then call `model.drag(grip, grip.unmap(target), start)` to get resolved values
 for the next pose. Use `grip.update(pair, start)` for the raw partial update.
 Only a token for the binding reaches the element and fragment. The updater
 stays associated with the pose that created it.
+
+### Documents
 
 `Document` is an immutable top-level collection of one or more Page children,
 including Slide subclasses and components that adopt Page or Slide through
@@ -1780,8 +1844,8 @@ cache hits, and prepared glyph reuse are distinct. See the
 carries it to `Fragment.source_key`, including normalized elements, fitted results,
 and custom elements returning a child's fragment. It has no paint or connection
 semantics and is distinct from Network `id`. Adapters assign stable keys across
-successive immutable source descriptions; callbacks and host objects stay outside
-core. Inline content consumed by its parent need not produce a fragment boundary.
+successive immutable source descriptions. DOM callbacks and host objects stay
+with the adapter. Inline content consumed by its parent need not produce a fragment boundary.
 
 `place_fragment(fragment, offset?, transform?, key?)` accepts an optional string
 placement key, preserved by `make_fragment`. A parent places reusable content and

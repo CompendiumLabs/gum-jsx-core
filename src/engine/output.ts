@@ -56,6 +56,7 @@ function prepare_render(fragment: Fragment): Fragment {
 
 // Export backends can use this entry point without loading layout or fonts.
 export { prepare_render, transform_path }
+export { glyph_run, type GlyphRun } from './drawing'
 export { DEFAULT_OUTPUT_PRECISION, output_number_formatter } from './output_number'
 export type { OutputPrecision } from './output_number'
 

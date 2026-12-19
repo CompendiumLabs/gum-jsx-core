@@ -1,7 +1,7 @@
 /// <reference path="../types/linebreak.d.ts" />
 import LineBreaker from 'linebreak'
 import { DEFAULTS } from '../engine/defaults'
-import { draw_path, draw_text } from '../engine/drawing'
+import { draw_halo, draw_path, draw_text } from '../engine/drawing'
 import type { Drawing } from '../engine/drawing'
 import { Element } from '../engine/element'
 import type { Child, ElementProps } from '../engine/element'
@@ -302,23 +302,23 @@ function text_layout(props: TextProps, query: LayoutQuery) {
           cluster.text, make_point(offset + cluster.x * scale, line.above), cluster.advance * scale,
           font, paint, transform_rect(cluster.ink, make_point(), matrix)))
       }
+      const ink = transform_rect(shape.ink, make_point(), matrix)
+      const run = live && font.face ? draw_text(text, make_point(offset, line.above), shape.advance * scale,
+        { ...font.face, size: scale, color: false, font_data: font.font_data }, paint, ink, 'start', shape.glyphs)
+        : undefined
+
       // Width is the outward extent, so the centered stroke is twice as wide.
-      // Live foreground text uses the same shaped outline for its halo.
       if (scale > 0 && shape.ink && style.halo_color !== 'none' && style.halo_width.value > 0) {
         const measure = make_measure(query.measure, { font_size: scale })
         const width = resolve_length(style.halo_width, measure, scale, 'halo_width')
         const matrix = [scale, 0, 0, scale, x + part.x, y + line.above] as const
-        halos.push(draw_path(transform_path(shape.commands, matrix), {
+        halos.push(draw_halo(run, shape.commands, matrix, {
           fill: 'none', stroke: style.halo_color, stroke_width: 2 * width,
           stroke_linecap: 'round', stroke_linejoin: 'round', opacity: style.opacity,
         }, transform_rect(shape.ink, make_point(), matrix)))
       }
-      if (live && font.face) {
-        return [draw_text(text, make_point(offset, line.above), shape.advance * scale,
-          { ...font.face, size: scale, color: false }, paint, transform_rect(shape.ink, make_point(), matrix), 'start', shape.glyphs)]
-      }
+      if (run) return [run]
       const commands = transform_path(shape.commands, matrix)
-      const ink = transform_rect(shape.ink, make_point(), matrix)
       return [draw_path(commands, { ...paint, stroke: 'none', stroke_width: 0 }, ink)]
     }
     const height = line.above + line.below

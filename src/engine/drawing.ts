@@ -1,8 +1,8 @@
 import { freeze_owned } from '../lib/immutable'
 import { finite, nonnegative } from '../lib/checks'
 import { make_point, make_rect, read_point, clamp_radii } from './geometry'
-import type { Point, PointValue, RectRadii, RectRadiiValue, Rect as PixelRect } from './geometry'
-import { copy_path, path_bounds } from './path'
+import type { Point, PointValue, RectRadii, RectRadiiValue, Rect as PixelRect, Transform } from './geometry'
+import { copy_path, path_bounds, transform_path } from './path'
 import type { PathCommand } from './path'
 import type { LineCap, LineJoin, FontStyle } from './style'
 import type { FontGlyph } from './fonts'
@@ -35,8 +35,21 @@ type TextDraw = Readonly<{
   glyphs?: readonly FontGlyph[]
   bounds: PixelRect | null
 } & { [Key in Exclude<keyof Paint, 'fill' | 'opacity'>]?: never }>
-type TextFont = Readonly<{ family: string; size: number; weight?: number; style?: FontStyle; oblique?: boolean; color?: boolean }>
+type TextFont = Readonly<{
+  family: string; size: number; weight?: number; style?: FontStyle; oblique?: boolean; color?: boolean
+  font_data?: () => ArrayBuffer
+}>
 type Drawing = RectDraw | EllipseDraw | PathDraw | ImageDraw | TextDraw
+
+// A live fill and its paragraph-level halo share one shaped run, at different
+// local origins. Keep font readers out of serialized drawing data.
+type GlyphRun = Readonly<{
+  text: TextDraw; origin: Point; font_data: () => ArrayBuffer
+}>
+const runs = new WeakMap<Drawing, GlyphRun>()
+function glyph_run(draw: Drawing): GlyphRun | undefined {
+  return runs.get(draw)
+}
 
 const owned_drawings = new WeakSet<Drawing>()
 function own_drawing<T extends Drawing>(draw: T): T {
@@ -98,6 +111,22 @@ function draw_path(
   })
 }
 
+// Native glyph backends can stroke the run directly. Only materialize the
+// transformed outline if a vector backend, picker, or serializer asks for it.
+function draw_halo(text: TextDraw | undefined, commands: readonly PathCommand[],
+  matrix: Transform, paint: Paint, bounds: PixelRect | null): PathDraw {
+  const run = text && glyph_run(text)
+  if (!run) return draw_path(transform_path(commands, matrix), paint, bounds)
+  const source = copy_path(commands)
+  let path: readonly PathCommand[] | undefined
+  const halo = own_drawing<PathDraw>({
+    kind: 'path', ...copy_paint(paint), bounds,
+    get commands() { return path ??= transform_path(source, matrix) },
+  })
+  runs.set(halo, freeze_owned({ ...run, origin: make_point(matrix[4], matrix[5]) }))
+  return halo
+}
+
 function draw_image(rect: PixelRect, data: string, opacity = 1): ImageDraw {
   if (typeof data !== 'string' || !data.startsWith('data:image/png;base64,')) {
     throw new TypeError('Image drawing requires a base64 PNG data URL')
@@ -130,7 +159,7 @@ function draw_text(
   if (!['start', 'middle'].includes(anchor)) throw new TypeError('Unknown text anchor')
   finite(opacity, 'opacity')
   if (opacity < 0 || opacity > 1) throw new RangeError('opacity must be between 0 and 1')
-  return own_drawing({
+  const draw = own_drawing<TextDraw>({
     kind: 'text', text, origin: make_point(origin.x, origin.y), advance,
     font_family: font.family, font_size: font.size, fill, opacity,
     ...(font.weight === undefined ? {} : { font_weight: font.weight }),
@@ -148,6 +177,10 @@ function draw_text(
     })) }),
     bounds: bounds && make_rect(bounds.x, bounds.y, bounds.width, bounds.height),
   })
+  if (draw.glyphs && font.font_data && !font.color) {
+    runs.set(draw, freeze_owned({ text: draw, origin: draw.origin, font_data: font.font_data }))
+  }
+  return draw
 }
 
 function copy_drawing(draw: Drawing): Drawing {
@@ -208,5 +241,5 @@ function drawing_ink(draw: Drawing): PixelRect | null {
   return make_rect(x - pad, y - pad, width + 2 * pad, height + 2 * pad)
 }
 
-export { draw_rect, draw_ellipse, draw_path, draw_image, draw_text, copy_drawing, drawing_ink }
-export type { Paint, RectDraw, EllipseDraw, PathDraw, ImageDraw, TextDraw, TextFont, Drawing }
+export { draw_rect, draw_ellipse, draw_path, draw_image, draw_text, draw_halo, glyph_run, copy_drawing, drawing_ink }
+export type { Paint, RectDraw, EllipseDraw, PathDraw, ImageDraw, TextDraw, TextFont, Drawing, GlyphRun }

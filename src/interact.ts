@@ -2,11 +2,12 @@ import { Element } from './engine/element'
 import { unmap_point } from './engine/coordinates'
 import { handle_binding } from './engine/handle'
 import {
-  identity, inside_clip, intersect_rects, make_point, make_rect, placement_transform,
-  transform_point, transform_rect, untransform_point,
+  identity, inside_clip, make_point, make_rect, placement_transform,
+  transform_point, untransform_point,
 } from './engine/geometry'
 import type { Point, Rect, Transform } from './engine/geometry'
-import { inside_path, path_bounds } from './engine/path'
+import { visible, visible_bounds } from './engine/visibility'
+import type { ClipFrame } from './engine/visibility'
 import type { Fragment } from './engine/fragment'
 import { finite } from './lib/checks'
 
@@ -15,7 +16,6 @@ type Parameters = Readonly<Record<string, Parameter>>
 type Values = Readonly<Record<string, number>>
 type Inverse = (position: readonly [number, number], start: Values) => Values
 type HandleBinding = Inverse | readonly [x: string, y: string]
-type ClipFrame = Pick<Fragment, 'clip' | 'clip_path'> & { matrix: Transform }
 type Grip = Readonly<{
   label: string
   point: Point
@@ -93,37 +93,13 @@ function handle_inverse(params: Parameters, binding: HandleBinding): Inverse {
   return ([u, v]) => ({ [x]: u, [y]: v })
 }
 
-// Bound the hit area in page space. A clip can hide the canvas origin
-// while leaving most of the canvas available for dragging.
-function grip_bounds(area: Rect, transform: Transform, clips: ClipFrame[]): Rect | null {
-  const origin = make_point()
-  let bounds = transform_rect(area, origin, transform)
-  for (const { clip, clip_path, matrix } of clips) {
-    if (clip) bounds = intersect_rects(bounds, transform_rect(clip, origin, matrix)!)
-    if (clip_path) {
-      const rect = path_bounds(clip_path)
-      if (!rect) return null
-      bounds = intersect_rects(bounds, transform_rect(rect, origin, matrix)!)
-    }
-  }
-  return bounds
-}
-
-// Test each clip in its own frame. Use an exact local anchor when available.
-function visible(point: Point, clips: ClipFrame[], frame?: Transform, anchor?: Point) {
-  return clips.every(({ clip, clip_path, matrix }) => {
-    const local = matrix === frame && anchor ? anchor : untransform_point(point, matrix)!
-    return (!clip || inside_clip(local, clip)) && (!clip_path || inside_path(local, clip_path))
-  })
-}
-
 // Use the canvas origin as a reference, so the same host gesture that moves
 // an anchor yields a vector here. Only the directed spans affect displacement.
 function canvas_grip(params: Parameters, fragment: Fragment, matrix: Transform, clips: ClipFrame[]): Grip | null {
   const { drag, size: { width, height } } = fragment
   if (!drag || !width || !height) return null
   const area = make_rect(0, 0, width, height)
-  const bounds = grip_bounds(area, matrix, clips)
+  const bounds = visible_bounds(area, matrix, clips)
   if (!bounds) return null
 
   const { ref, coordinates: coord } = drag
@@ -225,7 +201,7 @@ class Interact {
               return [x, y]
             }
             const ink = fragment.ink ?? make_rect(0, 0, fragment.size.width, fragment.size.height)
-            const bounds = grip_bounds(ink, transform, clips) ?? make_rect(point.x, point.y, 0, 0)
+            const bounds = visible_bounds(ink, transform, clips) ?? make_rect(point.x, point.y, 0, 0)
             grips.push({ kind: 'handle', label, point, bounds, unmap, update })
           }
         }

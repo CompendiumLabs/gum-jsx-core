@@ -1,3 +1,5 @@
+import { bind_handlers, HitRef } from './target'
+import type { HitProps } from './target'
 import { freeze_owned } from '../lib/immutable'
 import type { Fragment } from './fragment'
 import type { FlexSpec } from '../lib/flex'
@@ -12,7 +14,7 @@ import { Projection } from './projection'
 import { HandleRef } from './handle'
 
 type Child = Element | string | number | boolean | null | undefined | readonly Child[]
-type ElementProps = SizeSpec & FitSpec & StyleSpec & FlexSpec & PositionSpec & Readonly<{
+type ElementProps = SizeSpec & FitSpec & HitProps & StyleSpec & FlexSpec & PositionSpec & Readonly<{
   children?: Child
   // Renderer ownership survives layout without carrying host objects or callbacks.
   source_key?: string
@@ -40,7 +42,7 @@ type ElementOptions<Props, Input> = Readonly<{
 
 // Snapshot source data while preserving immutable elements and behavior tokens.
 function copy_data<T>(value: T, active = new Set<object>()): T {
-  if (value instanceof Element || value instanceof Projection || value instanceof HandleRef) return value
+  if (value instanceof Element || value instanceof Projection || value instanceof HandleRef || value instanceof HitRef) return value
   if (typeof value === 'function') {
     throw new TypeError('Define behavior on the element type; source data cannot contain functions')
   }
@@ -59,9 +61,10 @@ function copy_data<T>(value: T, active = new Set<object>()): T {
   return freeze_owned(result) as T
 }
 
-// Extract only the positioned child's updater before snapshotting ordinary data.
+// Extract event handlers and positioned updaters before snapshotting ordinary data.
 // Reusing props (including component adoption) preserves the original token.
 function copy_props<T extends Partial<ElementProps>>(props: T): T {
+  props = bind_handlers(props)
   const { handle } = props
   if (handle === undefined || handle instanceof HandleRef) return copy_data(props)
   return copy_data({ ...props, handle: new HandleRef(handle) })

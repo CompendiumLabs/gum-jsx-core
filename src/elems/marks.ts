@@ -8,6 +8,7 @@ import { arrow_barb } from '../lib/arrows'
 import { draw_path } from '../engine/drawing'
 import type { Paint } from '../engine/drawing'
 import { Element, define_component, content_child, element_children } from '../engine/element'
+import type { Handlers, Hit } from '../engine/target'
 import type { ElementProps } from '../engine/element'
 import { make_fragment, place_fragment } from '../engine/fragment'
 import { make_point, read_point } from '../engine/geometry'
@@ -27,6 +28,7 @@ import { make_measure, px, resolve_length } from '../engine/units'
 import type { Length, LengthContext } from '../engine/units'
 
 type MarkProps = ElementProps & Readonly<{ space?: GeometrySpace }>
+type BatchProps = Omit<MarkProps, keyof Handlers> & Handlers<Hit & { readonly index: number }>
 type PolylineProps = MarkProps & Readonly<{ points?: readonly (CoordinatePosition | null)[]; closed?: boolean }>
 type LineProps = MarkProps & Readonly<{ from?: CoordinatePosition; to?: CoordinatePosition }>
 type AxisLineProps = Omit<LineProps, 'from' | 'to'> & Readonly<{ lim?: readonly [Length, Length] }>
@@ -60,12 +62,12 @@ type RayProps = MarkProps & Readonly<{ origin?: CoordinatePosition; angle?: numb
 type PointSize = Length | PositionValue
 type MarkerPoint<P extends CoordinatePosition> = P extends readonly [Length, Length]
   ? Readonly<{ x: P[0]; y: P[1] }> : Readonly<P>
-type PointsProps<P extends CoordinatePosition = CoordinatePosition> = MarkProps & Readonly<{
+type PointsProps<P extends CoordinatePosition = CoordinatePosition> = BatchProps & Readonly<{
   points?: readonly (P | null)[]
   point_size?: PointSize | ((point: NoInfer<MarkerPoint<P>>, index: number) => PointSize)
   shape?: Element | ((point: NoInfer<MarkerPoint<P>>, index: number) => Element)
 }>
-type Marker = Readonly<{ point: MarkerPoint<CoordinatePosition>; size: PointSize; shape: Element }>
+type Marker = Readonly<{ index: number; point: MarkerPoint<CoordinatePosition>; size: PointSize; shape: Element }>
 type PointsData = MarkProps & Readonly<{ markers: readonly Marker[] }>
 
 const MARKER_TRANSFORMS = new Set([new Rotate().type.layout, new TransformBox().type.layout])
@@ -515,7 +517,7 @@ class Points<P extends CoordinatePosition = CoordinatePosition> extends Element<
     return { ...props,
       markers: points.flatMap((value, index) => {
         const point = finite_position(value, `points[${index}]`) as MarkerPoint<P> | null
-        return point ? [{ point,
+        return point ? [{ point, index,
           size: typeof point_size === 'function' ? point_size(point, index) : point_size,
           shape: typeof shape === 'function' ? shape(point, index) : shape }] : []
       }),
@@ -526,6 +528,7 @@ class Points<P extends CoordinatePosition = CoordinatePosition> extends Element<
   }
   static layout(props: PointsData, query: LayoutQuery) {
     const { size, point } = mark_context(props, query)
+    const hit_indices = props.hit_ref || props.hit_id !== undefined ? [] as number[] : undefined
     const children = props.markers.flatMap((marker, index) => {
       const center = point(marker.point)
       if (!center) return []
@@ -539,15 +542,16 @@ class Points<P extends CoordinatePosition = CoordinatePosition> extends Element<
       const fragment = query.child(sized_marker(marker.shape, width, height),
         make_request({ width: exact(width), height: exact(height) }),
         { width, height }, index, { coordinates: null })
+      hit_indices?.push(marker.index)
       return [place_fragment(fragment, make_point(center.x - width / 2, center.y - height / 2))]
     })
-    return make_fragment({ size, children })
+    return make_fragment({ size, children, hit_indices })
   }
 }
 
 export { Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
   Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points, mark_context, mark_bounds, line_path, arrow_draw,
   head_scope, arrow_head_options, resolve_arrow_head }
-export type { LineProps, HLineProps, VLineProps, PolygonProps, MarkProps, PolylineProps,
+export type { LineProps, HLineProps, VLineProps, PolygonProps, MarkProps, BatchProps, PolylineProps,
   SplineProps, RoundedLineProps, SegmentsProps, ArcProps, FillProps, ArrowProps, ArrowBarbSide,
   ArrowHeadOptions, ArrowHeadStyle, ArrowHeadScope, ArrowHeadProps, RayProps, PointSize, PointsProps }

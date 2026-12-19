@@ -40,6 +40,8 @@ type MeasuredFont = Readonly<{
   descent: number
   has_glyphs: (text: string) => boolean
   shape: (text: string) => GlyphShape
+  /** A stable reader for the exact face used to shape glyph IDs. Returns a fresh copy. */
+  font_data?: () => ArrayBuffer
   /** Embed unique glyph IDs in order, beginning with .notdef (0). Subset IDs match array indices. */
   subset?: (glyph_ids: readonly number[]) => FontSubset
 }>
@@ -51,9 +53,10 @@ interface FontProvider {
 type FontOptions = Readonly<{ weight?: number; style?: FontStyle; fallback?: boolean }>
 type FontData = ArrayBuffer | Uint8Array
 type FontSource = Readonly<{ family: string; weight: number; style: FontStyle; source: URL | Uint8Array }>
+type ParsedFont = { font: Font; font_data: () => ArrayBuffer }
 type Face = {
-  family: string; weight: number; style: FontStyle; fallback: boolean; url?: URL; font?: Font
-  data?: Uint8Array; metrics_only?: boolean
+  family: string; weight: number; style: FontStyle; fallback: boolean; url?: URL
+  parsed?: ParsedFont; metrics_only?: boolean
   pending?: Promise<void>
 }
 
@@ -98,7 +101,7 @@ function local_fs(): typeof import('node:fs') | undefined {
   return host.process?.getBuiltinModule?.('node:fs') as typeof import('node:fs') | undefined
 }
 
-function parse_font(data: FontData): Font {
+function parse_font(data: FontData): ParsedFont {
   // Fontkit consumes Uint8Array, although its declarations still specify Buffer.
   // Own the bytes: parsing is lazy and may access them after registration returns.
   const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data.slice(0))
@@ -106,7 +109,7 @@ function parse_font(data: FontData): Font {
   if (!('unitsPerEm' in font)) throw new TypeError('Register individual faces, not font collections')
   if (!(font.unitsPerEm > 0)) throw new RangeError('Font unitsPerEm must be positive')
   fix_empty_glyphs(font)
-  return font
+  return { font, font_data: () => bytes.slice().buffer }
 }
 
 // Prefer the typographic family so light and other extended weights stay grouped.
@@ -203,7 +206,8 @@ function measure_color(font: ColorFont, family: string): MeasuredFont {
 
 // Keep real kerning and ligatures within each shaped run. Italic requests use
 // a matching face when available, or a 12-degree oblique of the normal outline.
-function measure_font(font: Font, family: string, oblique: boolean, weight: number, style: FontStyle): MeasuredFont {
+function measure_font(parsed: ParsedFont, family: string, oblique: boolean, weight: number, style: FontStyle): MeasuredFont {
+  const { font, font_data } = parsed
   if (is_color(font)) return measure_color(font, family)
   const cache = new Map<string, GlyphShape>()
   const ascent = nonnegative(font.ascent / font.unitsPerEm, 'font ascent')
@@ -218,7 +222,7 @@ function measure_font(font: Font, family: string, oblique: boolean, weight: numb
     style: tables.head.macStyle.italic ? 'italic' as const : 'normal' as const })
   const face = freeze_owned({ family, weight, style, oblique, typeface })
   const subset = (glyph_ids: readonly number[]) => subset_font(font, glyph_ids)
-  return freeze_owned({ face, ascent, descent, has_glyphs, subset, shape(text: string): GlyphShape {
+  return freeze_owned({ face, font_data, ascent, descent, has_glyphs, subset, shape(text: string): GlyphShape {
     const cached = cache.get(text)
     if (cached) return cached
     for (const char of text) {
@@ -312,11 +316,10 @@ class Fonts implements FontProvider {
     options: FontOptions = {}): string | void {
     const named = typeof input === 'string'
     const data = (named ? value : input) as FontData
-    const bytes = data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data.slice(0))
-    const font = parse_font(bytes)
+    const parsed = parse_font(data)
     const { family, ...settings } = named ? { family: input, ...options }
-      : font_metadata(font, value as FontOptions & { family?: string })
-    this.#register({ ...font_options(family, settings), font, data: bytes })
+      : font_metadata(parsed.font, value as FontOptions & { family?: string })
+    this.#register({ ...font_options(family, settings), parsed })
     if (!named) return family
   }
 
@@ -344,23 +347,23 @@ class Fonts implements FontProvider {
   font_sources(): readonly FontSource[] {
     return freeze_owned(this.#faces.filter(face => !face.metrics_only).map(face => freeze_owned({
       family: face.family, weight: face.weight, style: face.style,
-      source: face.url ? new URL(face.url.href) : new Uint8Array(face.data!),
+      source: face.url ? new URL(face.url.href) : new Uint8Array(face.parsed!.font_data()),
     })))
   }
 
   // Optional asynchronous preload for hosts without synchronous file access.
   async load(family?: string): Promise<void> {
     await Promise.all(this.#faces.filter(face => !family || face.family === family).map(async face => {
-      if (face.font || !face.url) return
+      if (face.parsed || !face.url) return
       if (!face.pending) {
         const url = face.url
         face.pending = (async () => {
           try {
             const fs = url.protocol === 'file:' ? local_fs() : undefined
-            if (fs) { face.font = parse_font(fs.readFileSync(url)); return; }
+            if (fs) { face.parsed = parse_font(fs.readFileSync(url)); return; }
             const response = await fetch(url)
             if (!response.ok) throw new Error(`HTTP ${response.status}`)
-            face.font = parse_font(await response.arrayBuffer())
+            face.parsed = parse_font(await response.arrayBuffer())
           } catch (cause) {
             const name = `${face.family} (${face.weight}, ${face.style})`
             throw new Error(`Unable to load font ${name} from ${url}: ${cause}`, { cause })
@@ -383,12 +386,12 @@ class Fonts implements FontProvider {
     const cached = this.#measured.get(key)
     if (cached) return cached
 
-    if (!face.font) {
+    if (!face.parsed) {
       const fs = face.url?.protocol === 'file:' ? local_fs() : undefined
       if (!fs || !face.url) throw new FontNotLoadedError(family)
-      face.font = parse_font(fs.readFileSync(face.url))
+      face.parsed = parse_font(fs.readFileSync(face.url))
     }
-    const measured = measure_font(face.font, family, oblique, face.weight, face.style)
+    const measured = measure_font(face.parsed, family, oblique, face.weight, face.style)
     this.#measured.set(key, measured)
     return measured
   }

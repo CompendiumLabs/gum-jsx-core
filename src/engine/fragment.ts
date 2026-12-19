@@ -1,3 +1,5 @@
+import { copy_target } from './target'
+import type { HitSpec, HitTarget } from './target'
 import { freeze_owned } from '../lib/immutable'
 import { finite } from '../lib/checks'
 import { copy_coordinates } from './coordinates'
@@ -24,6 +26,8 @@ const owned_fragments = new WeakSet<Fragment>()
 
 // All geometry is local to this fragment. A renderer never performs layout.
 interface Fragment<Draw = Drawing> {
+  readonly hit?: HitTarget
+  readonly hit_indices?: readonly number[]
   readonly source_key?: string
   readonly name?: string
   readonly label?: string
@@ -65,6 +69,8 @@ interface Placement<Draw = Drawing> {
 }
 
 type FragmentSpec = Readonly<{
+  hit?: HitSpec
+  hit_indices?: readonly number[]
   size: Size
   source_key?: string
   name?: string
@@ -184,7 +190,13 @@ function make_fragment(spec: FragmentSpec): Fragment {
   if (spec.source_key !== undefined && typeof spec.source_key !== 'string') {
     throw new TypeError('Fragment source_key must be a string')
   }
+  if (spec.hit_indices && (spec.hit_indices.length !== draw.length + children.length
+    || spec.hit_indices.some(i => !Number.isSafeInteger(i) || i < 0))) {
+    throw new TypeError('Expected one original hit index per drawing and child')
+  }
   const fragment: Fragment = {
+    ...(spec.hit ? { hit: copy_target(spec.hit) } : {}),
+    ...(spec.hit_indices ? { hit_indices: freeze_owned([...spec.hit_indices]) } : {}),
     ...(spec.source_key === undefined ? {} : { source_key: spec.source_key }),
     ...(spec.name === undefined ? {} : { name: spec.name }),
     ...(spec.label === undefined ? {} : { label: spec.label }),
@@ -204,6 +216,14 @@ function make_fragment(spec: FragmentSpec): Fragment {
   }
   owned_fragments.add(fragment)
   return freeze_owned(fragment)
+}
+
+// Bind a cached label or other low-level fragment without copying its geometry.
+function with_hit(fragment: Fragment, target: HitSpec): Fragment {
+  const source = owned_fragments.has(fragment) ? fragment : make_fragment(fragment)
+  const result = { ...source, hit: copy_target(target) }
+  owned_fragments.add(result)
+  return freeze_owned(result)
 }
 
 // Layout metadata does not change geometry. Normalize external results, while
@@ -230,6 +250,7 @@ function source_fragment(fragment: Fragment, source_key: string | undefined): Fr
   const result: Fragment = fragment.source_key === undefined
     ? { ...fragment, source_key }
     : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined, drag: undefined,
+      hit: undefined, hit_indices: undefined,
       draw: freeze_owned([]), children: freeze_owned([place_fragment(
         fragment_metadata(fragment, { connection: undefined }),
       )]) }
@@ -246,6 +267,6 @@ function frame_connection(id: string | undefined, boundary: Clip): Pick<Fragment
 // Guides (including baseline) use pixels from the local origin. Ink describes
 // painted bounds after clipping; overflow records excess content before clipping.
 // An explicit transform acts in child coordinates, before the placement offset.
-export { make_fragment, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection }
+export { make_fragment, with_hit, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection }
 export { fragment_metadata, source_fragment }
 export type { Transform, Guides, Connection, Fragment, Placement, FragmentSpec }

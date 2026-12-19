@@ -7,14 +7,14 @@ import { make_point, make_rect } from '../engine/geometry'
 import { mark_context, mark_bounds } from './marks'
 import { resolve_rect_radius } from './shapes'
 import type { RectRadius } from './shapes'
-import type { MarkProps } from './marks'
+import type { BatchProps, MarkProps } from './marks'
 import type { LayoutQuery } from '../engine/pass'
 import { resolve_paint, resolve_style } from '../engine/style'
 import type { StyleSpec } from '../engine/style'
 
 type PerBar<T> = T | readonly T[] | ((value: number, index: number) => T)
 type BarStyle = StyleSpec & Readonly<{ border_radius?: RectRadius }>
-type BarsProps = MarkProps & Readonly<{
+type BarsProps = BatchProps & Readonly<{
   values?: readonly number[]; positions?: readonly number[]
   bases?: PerBar<number>; bar_width?: PerBar<number>
   direction?: 'vertical' | 'horizontal'; border_radius?: RectRadius
@@ -23,7 +23,7 @@ type BarsProps = MarkProps & Readonly<{
 type BarProps = Omit<BarsProps, 'values' | 'positions' | 'bases' | 'bar_width' | 'styles'> & Readonly<{
   value?: number; position?: number; base?: number; bar_width?: number
 }>
-type BarDatum = Readonly<{ value: number; position: number; base: number; width: number; style: BarStyle }>
+type BarDatum = Readonly<{ index: number; value: number; position: number; base: number; width: number; style: BarStyle }>
 type BarsData = MarkProps & Readonly<{
   bars: readonly BarDatum[]; direction?: 'vertical' | 'horizontal'; border_radius?: RectRadius
 }>
@@ -43,7 +43,7 @@ function bars_data({ values = [], positions, bases = 0, bar_width = 0.8, styles,
     const base = finite(get(bases, value, index), 'bar base')
     const width = nonnegative(get(bar_width, value, index), 'bar_width')
     const style = styles ? get(styles, value, index) : {}
-    return [{ value, position, base, width, style }]
+    return [{ index, value, position, base, width, style }]
   })
   return { ...props, bars }
 }
@@ -59,6 +59,7 @@ function bar_corners(bar: BarDatum, direction = 'vertical') {
 function bars_layout(props: BarsData, query: LayoutQuery) {
   const { size, point } = mark_context(props, query)
   const shared_radius = resolve_rect_radius(props.border_radius ?? 0, size, query.measure)
+  const hit_indices = props.hit_ref || props.hit_id !== undefined ? [] as number[] : undefined
   const draw = props.bars.flatMap(bar => {
     const [a, b] = bar_corners(bar, props.direction).map(point)
     if (!a || !b) return []
@@ -68,9 +69,10 @@ function bars_layout(props: BarsData, query: LayoutQuery) {
     // Radius is geometry, so it must be consumed separately from inherited paint.
     const radius = bar.style.border_radius === undefined ? shared_radius
       : resolve_rect_radius(bar.style.border_radius, size, make_measure(query.measure, { font_size: style.font_size }))
+    hit_indices?.push(bar.index)
     return [draw_rect(rect, paint, radius)]
   })
-  return make_fragment({ size, draw })
+  return make_fragment({ size, draw, hit_indices })
 }
 
 class Bars extends Element<BarsData, BarsProps> {
