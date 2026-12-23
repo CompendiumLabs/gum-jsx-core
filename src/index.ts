@@ -21,7 +21,8 @@ export type {
 } from './engine/units'
 export {
   make_size, make_point, make_rect, make_clip, make_insets, add_insets, resolve_insets,
-  deflate_size, inflate_size, bounds_overflow,
+  deflate_size, inflate_size, bounds_overflow, read_point,
+  placement_transform, transform_point, untransform_point,
 } from './engine/geometry'
 export type { Point, PointValue, Size, Rect as PixelRect, CornerRadii, RectRadii, RectRadiiValue,
   Clip as ClipShape, Insets, InsetSpec } from './engine/geometry'
@@ -45,7 +46,7 @@ export { Fonts, FontNotLoadedError, MissingGlyphError, EMOJI_FAMILY } from './en
 export type { FontProvider, MeasuredFont, GlyphShape, FontGlyph, FontSubset, LiveCluster, FontOptions, FontData, FontSource } from './engine/fonts'
 export { Element, define_element, define_component, element_children, content_child } from './engine/element'
 export type { Child, ElementProps, ElementType, LayoutMethod, ElementOptions } from './engine/element'
-export { prefix_split, prefix_join } from './lib/props'
+export { prefix_split, prefix_join, scope_props } from './lib/props'
 export type { Prefixed } from './lib/props'
 export { LayoutPass, LayoutError, child_measure } from './engine/pass'
 export type { LayoutQuery, LayoutContext, Resource } from './engine/pass'
@@ -69,13 +70,13 @@ export type { Position, PositionValue, Radius, RadiusSides, RectRadius, RectProp
   PathProps } from './elems/shapes'
 export { Text, Span } from './elems/text'
 export type { TextProps, TextOptions, SpanProps } from './elems/text'
-export { Box, Frame } from './elems/box'
+export { Box, Frame, box_layout } from './elems/box'
 export type { BoxProps } from './elems/box'
 export { HStack, VStack, Spacer } from './elems/stack'
 export type { StackProps, StackAlign, StackJustify } from './elems/stack'
 export { Grid } from './elems/grid'
 export type { GridProps, GridTrack } from './elems/grid'
-export { Group } from './elems/group'
+export { Group, canvas_props, drag_frame, positioned_children } from './elems/group'
 export type { GroupProps, PositionSpec, Anchor, Anchor as AnchorSpec, AnchorValue } from './elems/group'
 export { distribute_flex } from './lib/flex'
 export type { FlexSpec, FlexItem } from './lib/flex'
@@ -96,10 +97,8 @@ export { inspect_fragment } from './inspect'
 export type { InspectOptions } from './inspect'
 export { Evaluator, evaluate, evaluate_prelude } from './eval'
 export type { EvaluateOptions } from './eval'
-export { Graph, graph_children } from './elems/graph'
+export { Graph, graph_size, graph_children, graph_child } from './elems/graph'
 export type { GraphProps } from './elems/graph'
-export { Node, Edge, Network } from './elems/network'
-export type { NodeProps, EdgeProps, NetworkProps } from './elems/network'
 export { copy_limit, copy_coordinates, point_bounds, merge_bounds, data_bounds,
   infer_coordinates, map_axis, map_point, unmap_point, coordinate_length, coordinate_point } from './engine/coordinates'
 export type { Limit, DataBounds, Coordinates, CoordinateSpec, GeometrySpace } from './engine/coordinates'
@@ -113,7 +112,8 @@ export type { PolarProjectionOptions, LogProjectionOptions, Point3,
 export { Overlay, TransformBox, Rotate, Attach } from './elems/placement'
 export type { Side, OverlayProps, TransformBoxProps, RotateProps, AttachProps } from './elems/placement'
 export { Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
-  Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points } from './elems/marks'
+  Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points,
+  arrow_draw, arrow_head_options, head_scope, resolve_arrow_head } from './elems/marks'
 export type { LineProps, HLineProps, VLineProps, PolygonProps, MarkProps, PolylineProps,
   SplineProps, RoundedLineProps, SegmentsProps, ArcProps, FillProps, ArrowProps, ArrowBarbSide,
   ArrowHeadOptions, ArrowHeadStyle, ArrowHeadProps, RayProps, PointSize, PointsProps } from './elems/marks'

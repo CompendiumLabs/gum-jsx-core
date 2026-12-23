@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  Box, Frame, Group, Text, TextBox, HStack, Node, Square, LayoutPass,
+  Box, Frame, Group, Text, TextBox, TextFrame, HStack, Square, LayoutPass,
   available, exact, make_request, make_fragment, make_size, make_insets,
   define_element, finish_size, px, em, evaluate, render_svg,
 } from '../src/index'
@@ -107,7 +107,7 @@ const tests: Record<string, () => void> = {
   },
 
   'fitted identified elements publish one transformed connection boundary'() {
-    const result = new LayoutPass().layout(new Node({ fit: 'contain', id: 'node', border_radius: px(4),
+    const result = new LayoutPass().layout(new TextFrame({ fit: 'contain', id: 'node', border_radius: px(4),
       width: px(200), height: px(100), children: 'Node' }), offer(100, 100))
     assert.deepEqual(result.connection!.boundary, { x: 0, y: 25, width: 100, height: 50,
       radius: { x: 2, y: 2 } })

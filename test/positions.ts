@@ -1,9 +1,9 @@
 import { FREEZE_ENABLED } from '../src/lib/immutable'
 import assert from 'node:assert/strict'
 import {
-  Group, Overlay, Graph, Plot, Network, Node, Rect, LayoutPass,
+  Group, Overlay, Graph, Plot, Rect, LayoutPass,
   define_element, make_fragment, shape_size, make_request,
-  exact, px, em, evaluate, data_bounds,
+  exact, px, em, evaluate,
 } from '../src/index'
 import type { Element, ElementProps, CoordinatePosition } from '../src/index'
 
@@ -19,7 +19,6 @@ const tests: Record<string, () => void> = {
       (child: Element) => new Overlay({ children: [new Rect(), child] }),
       (child: Element) => new Graph({ ...limits, children: child }),
       (child: Element) => new Plot({ ...limits, children: child }),
-      (child: Element) => new Network({ ...limits, children: child }),
     ]
     const size = { width: px(20), height: px(10) }
     const positions: CoordinatePosition[] = [[0.5, 0.5], { x: em(2), y: '50%' }, [0, 0], [px(0), px(0)]]
@@ -86,18 +85,6 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(result.children[1].offset, { x: 140, y: 45 })
     assert.deepEqual(result.children[2].fragment.size, { width: 0, height: 0 })
     assert.deepEqual(result.children[3].offset, { x: 10, y: 25 })
-  },
-  'Network bounds read pos components and Node retains an explicit default origin'() {
-    assert.deepEqual(new Node().props.pos, [0, 0])
-    assert.equal(new Node({ pos: undefined }).props.pos, undefined)
-    assert.deepEqual(data_bounds(new Node({ pos: [2, 4] })), { xlim: [2, 2], ylim: [4, 4] })
-    assert.deepEqual(data_bounds(new Node({ pos: { x: 2, y: px(4) } })), { xlim: [2, 2] })
-    const result = layout(new Network({ padding: 0, children: [
-      new Rect({ pos: [2, 4], width: px(10), height: px(10) }),
-      new Rect({ pos: { x: 8, y: 6 }, width: px(10), height: px(10) }),
-    ] }))
-    assert.deepEqual(result.children.map(child => child.offset), [{ x: -5, y: 95 }, { x: 195, y: -5 }])
-    assert.throws(() => layout(new Network({ children: new Rect({ pos: { theta: 0, r: 1 } }) })), /Cartesian x and y/)
   },
   'pos is an immutable source value and overrides defaults atomically'() {
     const input = { x: 0.25, y: 0.5 }, child = new Rect({ ...box, pos: input })

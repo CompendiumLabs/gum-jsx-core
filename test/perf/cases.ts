@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {
-  Box, Circle, Polyline, Edge, Element, Evaluator, Fonts, Grid, Group,
-  HStack, LayoutPass, Network, Node, Plot, Points, Rect, Span, Text, VStack,
+  Box, Circle, Polyline, Element, Evaluator, Fonts, Grid, Group,
+  HStack, LayoutPass, Plot, Points, Rect, Span, Text, VStack,
   exact, make_request, px, render_element, render_svg,
 } from '../../src'
 import type { BenchmarkSetup } from './runner'
@@ -49,20 +49,6 @@ function plot(scatter: boolean) {
   })
 }
 
-function network() {
-  const nodes = Array.from({ length: 64 }, (_, i) => new Node({
-    id: `node-${i}`, pos: [i % 8, Math.floor(i / 8)], children: `N${i}`,
-  }))
-  const edges = nodes.flatMap((_, i) => [
-    ...(i % 8 < 7 ? [new Edge({ start: `node-${i}`, end: `node-${i + 1}` })] : []),
-    ...(i < 56 ? [new Edge({ start: `node-${i}`, end: `node-${i + 8}` })] : []),
-  ])
-  return new Network({
-    width: px(1000), height: px(700), font_size: px(12),
-    xlim: [-0.5, 7.5], ylim: [-0.5, 7.5], children: [...nodes, ...edges],
-  })
-}
-
 const workloads: Record<string, () => Element> = {
   'shapes-100': () => shapes(100),
   'shapes-1000': () => shapes(1000),
@@ -80,7 +66,6 @@ const workloads: Record<string, () => Element> = {
   'styled-paragraph': () => new Box({ width: px(600), children: paragraph() }),
   'line-plot-2000': () => plot(false),
   'scatter-plot-2000': () => plot(true),
-  'network-64-nodes-112-edges': network,
 }
 
 export const cases: Record<string, BenchmarkSetup> = {}
