@@ -31,15 +31,38 @@ function mean(values: NumberValues): number {
   for (const value of values) if (value != null) { total += value; count++; }
   return total / count
 }
-function min(values: NumberValues): number | undefined {
+// Accept either one numeric iterable (`min([1, 4, 2])`) or separate scalar arguments (`min(1, 4, 2)`).
+function reduce_extremum(
+  args: readonly unknown[],
+  pick: (a: number, b: number) => number,
+  name: string,
+): number | undefined {
+  const items = args.length === 1 && args[0] !== null && typeof args[0] === 'object' && Symbol.iterator in args[0]
+    ? args[0] as Iterable<unknown>
+    : args
   let result: number | undefined
-  for (const value of values) if (value != null) result = result === undefined ? value : Math.min(result, value)
+  for (const value of items) {
+    if (value == null) continue
+    if (typeof value !== 'number') {
+      throw new TypeError(`${name} expects numbers or one numeric collection`)
+    }
+    result = result === undefined ? value : pick(result, value)
+  }
   return result
 }
-function max(values: NumberValues): number | undefined {
-  let result: number | undefined
-  for (const value of values) if (value != null) result = result === undefined ? value : Math.max(result, value)
-  return result
+
+function min(values: Iterable<number | null | undefined>): number | undefined
+function min(first: number, ...rest: number[]): number
+function min(...values: (number | null | undefined)[]): number | undefined
+function min(...args: unknown[]): number | undefined {
+  return reduce_extremum(args, Math.min, 'min')
+}
+
+function max(values: Iterable<number | null | undefined>): number | undefined
+function max(first: number, ...rest: number[]): number
+function max(...values: (number | null | undefined)[]): number | undefined
+function max(...args: unknown[]): number | undefined {
+  return reduce_extremum(args, Math.max, 'max')
 }
 const minimum = (...values: (number | null | undefined)[]): number | undefined => min(values)
 const maximum = (...values: (number | null | undefined)[]): number | undefined => max(values)

@@ -1,8 +1,9 @@
-import { canvas_props, drag_frame, position_child, positioned_children } from './group'
+import { canvas_props, drag_frame, group_size, position_child, positioned_children } from './group'
 import type { GroupProps } from './group'
 import { infer_coordinates } from '../engine/coordinates'
 import type { Coordinates, CoordinateSpec } from '../engine/coordinates'
 import { Element } from '../engine/element'
+import type { ElementProps } from '../engine/element'
 import { make_fragment } from '../engine/fragment'
 import { make_rect } from '../engine/geometry'
 import type { Size } from '../engine/geometry'
@@ -15,6 +16,13 @@ type GraphProps = GroupProps & CoordinateSpec & Readonly<{
   projection?: Projection | ProjectionFunction
 }>
 type GraphData = Omit<GraphProps, 'projection'> & Readonly<{ projection?: Projection }>
+type GraphGroupProps = ElementProps & Readonly<{ clip?: boolean }>
+
+const GRAPH_GROUP_OWNED = [
+  'pos', 'anchor', 'handle',
+  'width', 'height', 'min_width', 'max_width', 'min_height', 'max_height',
+  'aspect', 'fit', 'fit_align',
+] as const
 
 // Graphs have a useful natural size, occupy offers, and derive an unoffered axis
 // from aspect. Explicit exact dimensions still override that preferred ratio.
@@ -64,5 +72,26 @@ class Graph extends Element<GraphData, GraphProps> {
   }
 }
 
-export { Graph, graph_size, graph_children, graph_child }
-export type { GraphProps }
+// Group marks and positioned annotations while preserving the enclosing data coordinate frame.
+class GraphGroup extends Element<GraphGroupProps> {
+  static normalize(props: GraphGroupProps): GraphGroupProps {
+    for (const key of GRAPH_GROUP_OWNED) {
+      if (props[key] !== undefined) {
+        throw new TypeError('GraphGroup shares its parent coordinate frame; size or position its children instead')
+      }
+    }
+    return props
+  }
+  static layout(props: GraphGroupProps, query: LayoutQuery) {
+    if (!query.coordinates) {
+      throw new TypeError('GraphGroup requires a coordinate context such as Graph or Plot')
+    }
+    const size = group_size(query)
+    const children = graph_children(positioned_children(props.children, query), query, size, query.coordinates)
+    const area = make_rect(0, 0, size.width, size.height)
+    return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined })
+  }
+}
+
+export { Graph, GraphGroup, graph_size, graph_children, graph_child }
+export type { GraphProps, GraphGroupProps }

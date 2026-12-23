@@ -116,6 +116,13 @@ const tests: Record<string, () => void> = {
     const values = [1, undefined, 3, null, 5]
     assert.equal(sum(values), 9); assert.equal(prod(values), 15); assert.equal(mean(values), 3)
     assert.equal(min(values), 1); assert.equal(max(values), 5)
+    assert.equal(min(1, 4, 2), 1); assert.equal(max(1, 4, 2), 4)
+    assert.equal(min(7), 7); assert.equal(max(7), 7)
+    assert.equal(min(null, 3, undefined, 2), 2); assert.equal(max(null, 3, undefined, 5), 5)
+    assert.equal(min(new Set([4, 2, 7])), 2); assert.equal(max(Float64Array.of(4, 9, 2)), 9)
+    assert.equal(min(), undefined); assert.equal(max(), undefined)
+    assert.throws(() => max([1, 2] as unknown as number, [3, 4] as unknown as number), TypeError)
+    assert.throws(() => min('12' as unknown as number), TypeError)
     assert.equal(minimum(...values), 1); assert.equal(maximum(...values), 5)
     assert.equal(sum([]), 0); assert.equal(prod([]), 1)
     assert.equal(min([]), undefined); assert.equal(max([]), undefined); assert.ok(Number.isNaN(mean([])))

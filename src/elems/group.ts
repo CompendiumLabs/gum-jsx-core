@@ -101,5 +101,5 @@ class Group extends Element<GroupProps> {
   }
 }
 
-export { Group, canvas_props, drag_frame, position_child, positioned_children }
+export { Group, group_size, canvas_props, drag_frame, position_child, positioned_children }
 export type { GroupProps, PositionSpec, Anchor, AnchorValue }

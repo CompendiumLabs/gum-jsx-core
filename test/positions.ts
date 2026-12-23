@@ -114,6 +114,31 @@ const tests: Record<string, () => void> = {
       children: new Rect({ pos: [1, px(0)] }) })), /numeric data coordinates/)
     assert.throws(() => layout(new Group({ children: new Rect({ pos: { t: 1 } }) })), /require a projection/)
   },
+  'GraphGroup forwards data coordinates, limit inference, and styles to marks and annotations'() {
+    const grouped = evaluate(`
+      function Callout({ x, y, ...props }) {
+        return (
+          <GraphGroup {...props}>
+            <Line from={[0, 0]} to={[x, y]} />
+            <Rect pos={[x, y]} width={px(20)} height={px(10)} />
+          </GraphGroup>
+        )
+      }
+      return (
+        <Graph>
+          <Callout x={1} y={1} stroke={blue} />
+          <Callout x={-1} y={-1} stroke={red} />
+        </Graph>
+      )
+    `)
+    const result = layout(grouped)
+    assert.deepEqual(result.children[0].fragment.size, { width: 200, height: 100 })
+    assert.deepEqual(result.children[0].fragment.children[1].offset, { x: 190, y: -5 })
+    assert.deepEqual(result.children[1].fragment.children[1].offset, { x: -10, y: 95 })
+    assert.equal(result.children[0].fragment.children[0].fragment.draw[0].stroke, '#1e88e5')
+    assert.throws(() => layout(evaluate('<Group><GraphGroup /></Group>')), /coordinate context/)
+    assert.throws(() => evaluate('<Graph><GraphGroup pos={[0, 0]} /></Graph>'), /parent coordinate frame/)
+  },
 }
 
 for (const [name, test] of Object.entries(tests)) { test(); console.log(`ok - ${name}`); }

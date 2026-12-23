@@ -26,7 +26,7 @@ import * as arrays from './lib/arrays'
 import * as vectors from './lib/vectors'
 import { interp, palette } from './lib/colors'
 import { RNG } from './lib/random'
-import { Graph, graph_children } from './elems/graph'
+import { Graph, GraphGroup, graph_children } from './elems/graph'
 import { Overlay, TransformBox, Rotate, Attach } from './elems/placement'
 import { Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
   Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points } from './elems/marks'
@@ -55,7 +55,7 @@ function evaluation_scope({ scope, seed }: EvaluateOptions, defaults: EvaluateOp
     random: rng.random, uniform: rng.uniform, normal: rng.normal, integer: rng.integer,
     Document, Interact, Page, PngImage, Box, Frame, HStack, VStack, Spacer, Grid, Group, Rect, RoundedRect, Square, Circle, Ellipse,
     Path, Dot, Text, Span,
-    Graph, Plot, BarPlot, Legend, LegendItem, OuterLabel, Overlay, TransformBox, Rotate, Attach,
+    Graph, GraphGroup, Plot, BarPlot, Legend, LegendItem, OuterLabel, Overlay, TransformBox, Rotate, Attach,
     Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
     Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points,
     Bar, VBar, HBar, Bars, VBars, HBars, Axis, HAxis, VAxis, Scale, HScale, VScale,
