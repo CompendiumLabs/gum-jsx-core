@@ -12,6 +12,7 @@ const DEFAULTS = freeze_owned({
   halo_width: 0.08,
   tab_size: 4,
   shape_height: 16,
+  head_size: 9,
   rounded_radius: 0.125,
   stroke_width: 1,
   stroke_miterlimit: 4,

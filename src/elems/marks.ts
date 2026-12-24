@@ -1,3 +1,4 @@
+import { DEFAULTS } from '../engine/defaults'
 import { finite, nonnegative } from '../lib/checks'
 import { coordinate_point, position_bounds } from '../engine/coordinates'
 import type { GeometrySpace } from '../engine/coordinates'
@@ -367,7 +368,7 @@ function resolve_arrow_head(props: ArrowHeadOptions, size: Size, inherited: Styl
   const style = shaft ? resolve_style({ fill: shaft.stroke,
     stroke: props.open ? shaft.stroke : 'none', ...props }, inherited, context) : inherited
   const measure = make_measure(context, { font_size: style.font_size })
-  const length = nonnegative(resolve_length(props.head_size ?? px(9), measure,
+  const length = nonnegative(resolve_length(props.head_size ?? px(DEFAULTS.head_size), measure,
     Math.min(size.width, size.height), 'head_size'), 'head_size')
   const width = props.head_width ?? (shaft ? 1.3 : 0.65), curve = props.curve ?? 0, open = props.open ?? false
   const side = props.barb ?? 'both'
