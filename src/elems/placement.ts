@@ -1,50 +1,22 @@
 import { finite } from '../lib/checks'
 import { layout_content, resolve_alignment } from '../lib/composition'
 import type { Alignment } from '../lib/composition'
-import { Element, element_children, content_child } from '../engine/element'
+import { Element, content_child } from '../engine/element'
 import type { ElementProps } from '../engine/element'
 import { make_fragment, place_fragment, transform_guides } from '../engine/fragment'
 import { make_size, make_point, make_rect, transform_rect } from '../engine/geometry'
 import type { Transform, Size } from '../engine/geometry'
-import { coordinate_point } from '../engine/coordinates'
-import { available, make_request, finish_size } from '../engine/layout'
+import { make_request, finish_size } from '../engine/layout'
 import type { LayoutQuery } from '../engine/pass'
-import { child_measure } from '../engine/pass'
 import { resolve_length } from '../engine/units'
 import type { Length } from '../engine/units'
 
 type Side = 'top' | 'right' | 'bottom' | 'left'
-type OverlayProps = ElementProps & Readonly<{ clip?: boolean }>
 type RotateProps = ElementProps & Readonly<{ angle?: number; origin?: Alignment; resize?: boolean }>
 type TransformBoxProps = ElementProps & Readonly<{ matrix?: Transform; resize?: boolean }>
 type AttachProps = ElementProps & Readonly<{
   attachment?: Element; side?: Side; offset?: Length; at?: number; child_anchor?: number
 }>
-
-// The first child sizes an overlay. Decorations see that established box and
-// contribute ink/overflow but never enlarge the allocation.
-class Overlay extends Element<OverlayProps> {
-  static layout(props: OverlayProps, query: LayoutQuery) {
-    const [base, ...decorations] = element_children(props.children)
-    const { size, placement, guides } = layout_content(base, query)
-    const children = placement ? [placement] : []
-    const request = make_request({ width: available(size.width), height: available(size.height) })
-    decorations.forEach((element, index) => {
-      const fragment = query.child(element, request, size, index + 1)
-      const measure = child_measure(element, query, index + 1, size)
-      const { pos, anchor = pos === undefined ? 'start' : 'center' } = element.props
-      const align = resolve_alignment(anchor)
-      if (typeof align.x !== 'number' || typeof align.y !== 'number') throw new TypeError('An anchor selects a point')
-      // Anchor locates the child's own reference point, just as in Group.
-      const { x, y } = pos === undefined ? make_point()
-        : coordinate_point(pos, size, measure, undefined, 'pos')!
-      children.push(place_fragment(fragment,
-        make_point(x - fragment.size.width * align.x, y - fragment.size.height * align.y)))
-    })
-    return make_fragment({ size, children, guides,
-      clip: props.clip ? make_rect(0, 0, size.width, size.height) : undefined })
-  }
-}
 
 // A transform acts on a finished child. resize=true includes the transformed
 // allocation; resize=false keeps its original frame and records visible overflow.
@@ -114,5 +86,5 @@ class Attach extends Element<AttachProps> {
   }
 }
 
-export { Overlay, TransformBox, Rotate, Attach }
-export type { Side, OverlayProps, TransformBoxProps, RotateProps, AttachProps }
+export { TransformBox, Rotate, Attach }
+export type { Side, TransformBoxProps, RotateProps, AttachProps }

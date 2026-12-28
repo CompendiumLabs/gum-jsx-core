@@ -90,7 +90,7 @@ function definite_reference(request: LayoutRequest, sizing: Sizing): ReferenceBo
 // No second query or element reconstruction is needed for ordinary alignment.
 function layout_content(
   child: Element | undefined, query: LayoutQuery, insets: Insets = make_insets(),
-  alignment: Alignment = 'start',
+  alignment: Alignment = 'start', index = 0,
 ) {
   const parent_align = resolve_alignment(alignment)
   const self = child?.props.align_self
@@ -109,13 +109,13 @@ function layout_content(
   })
   let sizing: Sizing | undefined
   if (child && (align.x === 'fill' || align.y === 'fill')) {
-    sizing = resolve_sizing(child.props, child_measure(child, query, 0, reference))
+    sizing = resolve_sizing(child.props, child_measure(child, query, index, reference))
   }
   const request = make_request({
     width: aligned_request(inner.width, reference.width, align.x, sizing?.width),
     height: aligned_request(inner.height, reference.height, align.y, sizing?.height),
   })
-  const fragment = child ? query.child(child, request, reference) : undefined
+  const fragment = child ? query.child(child, request, reference, index) : undefined
   const measured = fragment?.size ?? make_size()
   const extent = inflate_size(measured, insets)
   const size = finish_size(extent, query.request, query.sizing)

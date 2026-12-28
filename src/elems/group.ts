@@ -1,9 +1,9 @@
-import { resolve_alignment } from '../lib/composition'
+import { layout_content, resolve_alignment } from '../lib/composition'
 import type { AlignmentValue } from '../lib/composition'
 import { Element, element_children } from '../engine/element'
 import type { Child, ElementProps } from '../engine/element'
 import { make_fragment, place_fragment } from '../engine/fragment'
-import { make_point, make_rect } from '../engine/geometry'
+import { make_insets, make_point, make_rect } from '../engine/geometry'
 import { coordinate_point } from '../engine/coordinates'
 import type { Coordinates } from '../engine/coordinates'
 import type { Size } from '../engine/geometry'
@@ -17,22 +17,33 @@ type AnchorValue = Exclude<AlignmentValue, 'stretch' | 'fill'>
 type Anchor = AnchorValue | Readonly<{ x?: AnchorValue; y?: AnchorValue }>
   | readonly [x: AnchorValue, y: AnchorValue]
 type PositionSpec = Readonly<{
+  primary?: boolean
   pos?: CoordinatePosition
   anchor?: Anchor
   interactive_only?: boolean
 }>
 type GroupProps = ElementProps & Readonly<{ clip?: boolean }>
 
-// A canvas selects its extent before measuring children. Finite offers are used
-// in full; a preferred aspect can derive a missing axis. There is no child-sized
-// fallback or percentage feedback, so an unbounded canvas needs explicit sizing.
+// Without a primary child the canvas needs finite offers or explicit sizing.
+// A preferred aspect can derive one missing axis.
 function group_size(query: LayoutQuery) {
   const missing = (['width', 'height'] as const).filter(axis => query.request[axis].kind === 'natural')
   if (missing.length && (missing.length === 2 || query.sizing.aspect === undefined)) {
     throw new TypeError(`Group needs a finite ${missing.join(' and ')}; provide dimensions or an offer, `
-      + 'or one dimension and aspect')
+      + 'one dimension and aspect, or a primary child')
   }
   return shape_size(query.request, query.sizing)
+}
+
+// Measure the primary as ordinary content, keeping its original child index.
+function layout_primary(elements: readonly Element[], query: LayoutQuery) {
+  let index = -1
+  for (let i = 0; i < elements.length; i++) {
+    if (!elements[i].props.primary) continue
+    if (index !== -1) throw new TypeError('Group accepts at most one primary child')
+    index = i
+  }
+  if (index !== -1) return layout_content(elements[index], query, make_insets(), 'start', index)
 }
 
 // Dedicated controls are absent from static layouts, including their ink.
@@ -66,15 +77,16 @@ function position_child(element: Element, query: LayoutQuery, size: Size,
 
 class Group extends Element<GroupProps> {
   static layout(props: GroupProps, query: LayoutQuery) {
-    const size = group_size(query)
+    const elements = positioned_children(props.children, query)
+    const primary = layout_primary(elements, query)
+    const size = primary?.size ?? group_size(query)
     const request = make_request({ width: available(size.width), height: available(size.height) })
-    const children = positioned_children(props.children, query).map((element, index) =>
-      position_child(element, query, size, request, index))
 
-    // Source order is paint order. The canvas owns its size, while fragment bounds
-    // retain child overflow, including when an optional canvas clip hides the ink.
+    // Paint in source order, reusing the primary placement between its siblings.
+    const children = elements.map((element, index) => element.props.primary && primary?.placement
+      ? primary.placement : position_child(element, query, size, request, index))
     const clip = props.clip ? make_rect(0, 0, size.width, size.height) : undefined
-    return make_fragment({ size, children, clip, canvas: {} })
+    return make_fragment({ size, children, guides: primary?.guides, clip, canvas: {} })
   }
 }
 

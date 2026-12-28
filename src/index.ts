@@ -110,8 +110,8 @@ export type { ProjectionFunction } from './engine/projection'
 export { polar_projection, log_projection, isometric_projection, orthographic_projection, perspective_projection } from './lib/projections'
 export type { PolarProjectionOptions, LogProjectionOptions, Point3,
   OrthographicProjectionOptions, PerspectiveProjectionOptions } from './lib/projections'
-export { Overlay, TransformBox, Rotate, Attach } from './elems/placement'
-export type { Side, OverlayProps, TransformBoxProps, RotateProps, AttachProps } from './elems/placement'
+export { TransformBox, Rotate, Attach } from './elems/placement'
+export type { Side, TransformBoxProps, RotateProps, AttachProps } from './elems/placement'
 export { Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
   Segments, Arc, Fill, HFill, VFill, Arrow, ArrowHead, Ray, Points,
   arrow_draw, arrow_head_options, head_scope, resolve_arrow_head } from './elems/marks'

@@ -1,7 +1,7 @@
 import { FREEZE_ENABLED } from '../src/lib/immutable'
 import assert from 'node:assert/strict'
 import {
-  Group, Overlay, Graph, Plot, Rect, LayoutPass,
+  Group, Graph, Plot, Rect, LayoutPass,
   define_element, make_fragment, shape_size, make_request,
   exact, px, em, evaluate,
 } from '../src/index'
@@ -16,7 +16,7 @@ const tests: Record<string, () => void> = {
   'positioned children default to center and unpositioned children retain the origin'() {
     const parents = [
       (child: Element) => new Group({ children: child }),
-      (child: Element) => new Overlay({ children: [new Rect(), child] }),
+      (child: Element) => new Group({ children: [new Rect({ primary: true }), child] }),
       (child: Element) => new Graph({ ...limits, children: child }),
       (child: Element) => new Plot({ ...limits, children: child }),
     ]
@@ -41,14 +41,14 @@ const tests: Record<string, () => void> = {
     assert.deepEqual(offsets({ pos: [0.5, 0.5], anchor: { y: 'center' } }), { x: 100, y: 45 })
     assert.deepEqual(offsets({ anchor: 'center' }), { x: -10, y: -5 })
   },
-  'tuple and record positions resolve local lengths and child fonts in Group and Overlay'() {
+  'tuple and record positions resolve local lengths and child fonts with or without a primary'() {
     const a = new Rect({ ...box, font_size: px(10), pos: [em(2), '50%'] })
     const b = new Rect({ ...box, font_size: px(10), pos: { x: em(2), y: '50%' } })
     for (const child of [a, b]) {
       const group = layout(new Group({ font_size: px(30), children: child }))
-      const overlay = layout(new Overlay({ font_size: px(30), children: [new Rect(), child] }))
+      const measured = layout(new Group({ font_size: px(30), children: [new Rect({ primary: true }), child] }))
       assert.deepEqual(group.children[0].offset, { x: 10, y: 45 })
-      assert.deepEqual(overlay.children[1].offset, group.children[0].offset)
+      assert.deepEqual(measured.children[1].offset, group.children[0].offset)
       assert.deepEqual(group.children[0].fragment.size, { width: 20, height: 10 })
     }
   },
@@ -105,8 +105,11 @@ const tests: Record<string, () => void> = {
   'malformed Cartesian positions fail consistently instead of filling missing axes'() {
     for (const pos of [null, [], [1], [1, 2, 3], { x: 1 }, { x: px(1), y: undefined }]) {
       const child = new Rect({ pos: pos as unknown as CoordinatePosition })
-      for (const parent of [new Group({ children: child }), new Overlay({ children: [new Rect(), child] }),
-        new Graph({ ...limits, children: child })]) {
+      for (const parent of [
+        new Group({ children: child }),
+        new Group({ children: [new Rect({ primary: true }), child] }),
+        new Graph({ ...limits, children: child }),
+      ]) {
         assert.throws(() => layout(parent), /coordinate record|exactly x and y|both x and y|need x and y/)
       }
     }

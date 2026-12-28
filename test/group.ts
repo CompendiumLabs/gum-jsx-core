@@ -25,6 +25,28 @@ const tests: Record<string, () => void> = {
     assert.ok(!render_svg(root).includes('translate(0 0)'))
   },
 
+  'Group measures the primary once and paints siblings in source order with clipped overflow'() {
+    const background = new Rect({ width: 1, height: 1, fill: 'blue', stroke: 'none' })
+    const label = new Text({ primary: true, width: px(100), height: px(50), children: 'Hello' })
+    const mark = new Rect({ pos: [1, 0.5], width: px(30), height: px(20), fill: 'red', stroke: 'none' })
+    const children = [background, label, mark]
+    const pass = new LayoutPass(), a = pass.layout(new Group({ children }))
+    assert.equal(pass.stats.queries, 1 + children.length)
+    assert.deepEqual(a.size, { width: 100, height: 50 })
+    assert.deepEqual(a.children[0].fragment.size, a.size)
+    assert.equal(a.children[1].fragment.name, 'Text')
+    assert.deepEqual(a.guides, a.children[1].fragment.guides)
+    assert.ok(a.guides.baseline! > 0)
+    assert.deepEqual(a.children[2].offset, { x: 85, y: 15 })
+    assert.equal(a.overflow.right, 15)
+
+    const b = pass.layout(new Group({ children, clip: true }))
+    assert.deepEqual(a.overflow, b.overflow)
+    assert.equal(b.ink!.width, 100)
+    assert.equal(a.children[2].fragment, b.children[2].fragment)
+    assert.throws(() => pass.layout(new Group({ children: [label, label] })), /at most one primary/)
+  },
+
   'fractional positions and child regions use the whole canvas and anchors use allocated bounds'() {
     const root = new LayoutPass().layout(evaluate(`<Group width={px(200)} height={px(100)}>
       <Rect pos={[0.25, 0.25]} anchor="start" width={0.5} height={0.5} stroke="none"/>

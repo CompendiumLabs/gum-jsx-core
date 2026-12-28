@@ -407,7 +407,7 @@ Element-specific properties are interpreted by the element's layout method.
 The direct stack parent interprets a child's `basis`, `grow`, and `shrink`.
 Stacks, grids, and single-content containers interpret `align_self`; these placement
 properties introduce no policy in the layout pass and do not inherit.
-Similarly, Group reads its direct children's `pos` and `anchor`. These properties
+Similarly, Group reads its direct children's `primary`, `pos`, and `anchor`. These properties
 do not move elements inside Box or a stack, or acquire behavior in LayoutPass.
 
 Set `debug` on an element to outline its allocated box in solid red and its
@@ -843,10 +843,10 @@ and [grid tests](./test/grid.ts) for the sizing contract.
 
 ## Positioned groups
 
-`Group` is a canvas for independently positioned children. It establishes its
-rectangle before measuring them, fills finite offers, and accepts the shared
-width/height and min/max sizing props. A preferred `aspect` can derive an omitted
-axis or fit within two available axes; exact axes take precedence, as for shapes.
+`Group` is a canvas for independently positioned children. By default it fills
+finite offers and accepts the shared width/height and min/max sizing props.
+A preferred `aspect` can derive an omitted axis or fit within two available axes.
+Exact axes take precedence, as for shapes.
 
 ```jsx
 <Page width={px(400)}>
@@ -866,32 +866,55 @@ and the Text has a 160px region beginning at x=200. Its line count determines
 its own height; `anchor` centers that allocation vertically on y=100. The first
 Rect fills the canvas and paints behind the other children.
 
+Mark one direct child `primary` to let its content size the canvas. Group measures
+that child first and paints it in source order. Here the background fills the
+label's measured rectangle and the dot sits on its top-right corner.
+
+```jsx
+<Box padding={em(0.5)}>
+  <Group>
+    <RoundedRect fill={blue} stroke={none} />
+    <TextBox primary color={white}>
+      Messages
+    </TextBox>
+    <Circle pos={[1, 0]} width={em(0.6)} fill={red} stroke={none} />
+  </Group>
+</Box>
+```
+
+The primary uses single-child layout as in Box, with `align_self` for placement
+inside a larger allocation. Its fractional dimensions require established group
+axes. Group takes its natural size and guides from the primary and uses the final
+canvas size for every positioned sibling. Siblings can overflow on any side
+without changing that size.
+
 | Prop | Meaning |
 |---|---|
-| Group `width`, `height`, `min_width`, etc. | Shared sizing for the canvas; independent of child bounds. |
-| Group `aspect` | Optional preferred width/height ratio, using the same sizing rules as shapes. |
+| Group `width`, `height`, `min_width`, etc. | Shared sizing for the canvas. |
+| Group `aspect` | Optional preferred width/height ratio. |
 | Group `clip` | Clip painted ink to the canvas rectangle, default false; overflow is retained. |
 | Group `drag` | Receive movement anywhere on the canvas in fractions of its width and height. |
+| Child `primary` | Supply natural size and guides. At most one direct child may be primary. |
 | Child `pos` | Position as `[x, y]` or `{x, y}` lengths, default `[0, 0]`. Fractions reference the corresponding full canvas axis; negatives and values outside the canvas are allowed. |
 | Child `anchor` | The point of the child's allocated box placed at `pos`. Default `"center"` when `pos` is supplied, or `"start"` (top-left) when absent. Accepts `"start"`, `"center"`, `"end"`, a number from 0 to 1, or `{x,y}` / `[x,y]` with these values. |
-| Child `width`, `height`, etc. | Ordinary sizing, resolved against the canvas. Use these to define a text region or shape size. |
+| Child `width`, `height`, etc. | Ordinary sizing. Positioned children resolve fractions against the canvas. |
 
 Supplied Cartesian positions require both components. A `pos` override replaces
 the whole value. `pos={undefined}` uses the same start anchor at the local origin
 as an omitted position. An explicit `anchor` always takes precedence, and missing
-axes in an anchor object still default to start. Graph, Plot, Network, GeoMap, and
-Overlay decorations follow the same anchor defaults.
+axes in an anchor object still default to start. Graph, Plot, Network, and
+GeoMap follow the same anchor defaults.
 
-The canvas must have both axes supplied by dimensions or finite offers, or one
+Without a primary the canvas needs both axes from dimensions or finite offers, or one
 axis plus an aspect. For example, `<Page width={px(200)} height={px(100)}><Group>…`
 needs no Group dimensions. A bare `<Group width={px(200)} height={px(100)}>`
 can be hugged by its enclosing Page. A Group with unresolved axes reports an error
 before querying children, including when empty. Explicit zero is valid. Group
 does not infer a viewport from positioned children or fall back to a shape's 16px
-natural size. Use Box and stacks for composition whose size comes from content.
+natural size.
 
 Group commits to its chosen size, so even axes selected from available offers
-become definite percentage references for its children. All children receive an
+become definite percentage references for positioned children. Each receives an
 available offer of the **whole canvas**. Their own sizing then selects any smaller
 region. Moving a child or changing its anchor does not reduce the offer to the space
 between its position and the canvas edge. An unsized Rect therefore fills the whole
@@ -909,8 +932,7 @@ Anchors accept neither fill nor stretch; width and height control sizing.
 Position metadata belongs to the direct child. Put it on the Box or VStack when
 that container is what Group should place. Nested Groups create local canvas
 references: a half-width child of a half-width Group occupies a quarter of the
-outer width. Source order is paint order. Group has no implicit baseline from its
-arbitrarily placed labels; child fragments retain their local guides.
+outer width. Only a primary child supplies a baseline to the group.
 
 Group uses one query per child, then positions completed fragments. Pixel-sized
 fonts and strokes remain pixel-sized when the canvas changes; text reflows within
@@ -1378,7 +1400,7 @@ projections. Plot and Network retain Cartesian coordinate policies. See the
 | Axes and grid | Axis/HAxis/VAxis, Scale, Label/Labels, Mesh/Mesh2D and directional variants |
 | Bars | Bar/VBar/HBar, Bars/VBars/HBars, BarPlot |
 | Sampling | [SymLine](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/elements/text/SymLine.md), SymSpline, SymArrow, SymPoly, SymPoints, SymFill, Field, SymField |
-| Composition | Overlay, Attach, Rotate, TransformBox |
+| Composition | Attach, Rotate, TransformBox |
 | Text and slides | TextStack/Row/Col, TextGrid, TextBox/Frame, TextFigure, Bullets, TitleBox/Frame, Slide |
 
 `Attach` uses `at` to select a point along the content edge and `child_anchor`

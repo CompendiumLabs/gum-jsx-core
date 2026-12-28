@@ -1,7 +1,7 @@
 import { FREEZE_ENABLED } from '../src/lib/immutable'
 import assert from 'node:assert/strict'
 import {
-  Overlay, Attach, Rotate, TransformBox, Box, Group, Plot, Rect, Circle, Text, TextRow, TextCol,
+  Attach, Rotate, TransformBox, Box, Group, Plot, Rect, Circle, Text, TextRow, TextCol,
   TextFrame, Bullets, Slide, Graph, Points, Arc, Arrow, Spline, RoundedLine, HFill,
   Field, LayoutPass, make_request, exact, px, em, render_svg, spline1d, spline2d, evaluate,
 } from '../src/index'
@@ -11,19 +11,6 @@ function near(a: number, b: number): void { assert.ok(Math.abs(a - b) < 1e-8, `$
 const fixed = make_request({ width: exact(200), height: exact(100) })
 
 const tests: Record<string, () => void> = {
-  'overlays hug the base while anchored decorations retain clipped overflow'() {
-    const base = new Rect({ width: px(100), height: px(50), fill: 'blue', stroke: 'none' })
-    const mark = new Rect({ pos: { x: 1, y: 0.5 }, anchor: 'center', width: px(30), height: px(20), fill: 'red', stroke: 'none' })
-    const pass = new LayoutPass(), a = pass.layout(new Overlay({ children: [base, mark] }))
-    const b = pass.layout(new Overlay({ children: [base, mark], clip: true }))
-    assert.deepEqual(a.size, { width: 100, height: 50 })
-    assert.deepEqual(a.children[1].offset, { x: 85, y: 15 })
-    assert.equal(a.overflow.right, 15)
-    assert.deepEqual(a.overflow, b.overflow)
-    assert.equal(b.ink!.width, 100)
-    assert.equal(a.children[1].fragment, b.children[1].fragment)
-  },
-
   'rotation includes transformed allocations and explicit matrices retain overflow'() {
     const child = new Rect({ width: px(80), height: px(20), fill: 'blue', stroke: 'none' })
     const pass = new LayoutPass(), rotated = pass.layout(new Rotate({ angle: -90, children: child }))
@@ -64,7 +51,7 @@ const tests: Record<string, () => void> = {
       child => new Group({ children: child }),
       child => new Graph({ xlim: [0, 1], ylim: [0, 1], children: child }),
       child => new Plot({ xlim: [0, 1], ylim: [0, 1], children: child }),
-      child => new Overlay({ children: [new Rect({ width: px(200), height: px(100) }), child] }),
+      child => new Group({ children: [new Rect({ primary: true, width: px(200), height: px(100) }), child] }),
     ]
     const pass = new LayoutPass()
     for (const parent of parents) {
@@ -103,7 +90,7 @@ const tests: Record<string, () => void> = {
     const parents = [
       (child: Element) => new Group({ children: child }),
       (child: Element) => new Graph({ children: child }),
-      (child: Element) => new Overlay({ children: [new Rect(), child] }),
+      (child: Element) => new Group({ children: [new Rect({ primary: true }), child] }),
     ]
     for (const parent of parents) {
       for (const anchor of [[], [0.5], [0.5, 0.5, 0.5], Array(2)]) {

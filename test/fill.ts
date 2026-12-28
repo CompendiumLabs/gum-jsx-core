@@ -225,7 +225,7 @@ const tests: Record<string, () => void> = {
       '<Rotate origin="fill"><Text>A</Text></Rotate>',
       '<Group width={px(100)} height={px(100)}><Text anchor="fill">A</Text></Group>',
       '<Graph><Text anchor="fill">A</Text></Graph>',
-      '<Overlay><Text>A</Text><Text anchor="fill">B</Text></Overlay>',
+      '<Group><Text primary>A</Text><Text anchor="fill">B</Text></Group>',
     ]) assert.throws(() => new LayoutPass().layout(evaluate(source)), /grow|point|never stretches/)
     for (const width of ['unknown', 'auto', '100%']) {
       assert.throws(() => new LayoutPass().layout(new Box({ width } as unknown as SizeSpec)), /Box.width/)
