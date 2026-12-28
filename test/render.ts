@@ -163,6 +163,26 @@ const tests: Record<string, () => void> = {
     assert.ok(!model.dirty)
   },
 
+  'pointer samples keep the pressed graph frame across layouts'() {
+    const samples: unknown[] = []
+    const model = evaluate(`
+      <Group width="300px" height="200px">
+        <Graph pos={[0.5, 0.5]} width="200px" height="100px" coord={[0, 0, 10, 10]}
+          pointer={({ type, id, x, y }) => samples.push([type, id, x, y])} />
+      </Group>
+    `, { scope: { samples } })
+    const result = layout_element(model)
+    assert.equal(result.kind, 'fragment')
+    const picker = create_picker(result.fragment)
+    const { pointer } = picker.press([150, 100])
+    const finger = { device: 'touch', id: 3 }
+    pointer!({ ...finger, type: 'down' })
+    picker.update(layout_element(new Page()).fragment)
+    pointer!({ ...finger, type: 'move' }, 120, -10)
+    pointer!({ ...finger, type: 'cancel' })
+    assert.deepEqual(samples, [['down', 3, 5, 5], ['move', 3, 11, 6], ['cancel', 3, 11, 6]])
+  },
+
   'drag follows a rotated anchor in data coordinates'() {
     const model = evaluate(`
       const p = params({ x: { value: 4 }, y: { value: 3 } })

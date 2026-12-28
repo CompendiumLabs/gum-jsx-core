@@ -8,13 +8,17 @@ import type { Point, PointValue, Rect, Transform } from './engine/geometry'
 import { box_region, center_region, paint_region } from './engine/hit_geometry'
 import type { Region } from './engine/hit_geometry'
 import { hit_handlers } from './engine/target'
-import type { Hit } from './engine/target'
+import type { Hit, PointerInput } from './engine/target'
 import { visible } from './engine/visibility'
 import type { ClipFrame } from './engine/visibility'
 import { nonnegative } from './lib/checks'
 
 // Hosts capture a press once and supply incremental page-pixel motion.
-type Press = Readonly<{ click?: () => void; drag?: (dx: number, dy: number) => void }>
+type Press = Readonly<{
+  click?: () => void
+  drag?: (dx: number, dy: number) => void
+  pointer?: (input: PointerInput, dx?: number, dy?: number) => void
+}>
 type Frame = { fragment: Fragment; matrix: Transform; position?: Point }
 type Picker = Readonly<{
   interactive: boolean
@@ -25,7 +29,8 @@ type Picker = Readonly<{
   move(point: PointValue | null, tolerance?: number): Hit | undefined
 }>
 type Entry = {
-  frame: Frame
+  matrix: Transform
+  parent?: Frame
   bounds: Rect
   test: (point: Point, tolerance: number) => Hit | undefined
 }
@@ -90,8 +95,7 @@ function build(page: Fragment) {
       const box = make_rect(bounds.x - padding, bounds.y - padding,
         bounds.width + 2 * padding, bounds.height + 2 * padding)
       interactive ||= !!hit.ref
-      const frame = parent ?? { fragment, matrix: transform }
-      entries.push({ frame, bounds: box, test(point, tolerance) {
+      entries.push({ matrix: transform, parent, bounds: box, test(point, tolerance) {
         if (!visible(point, frames)) return
         const local = untransform_point(point, transform)!
         let distance = Infinity
@@ -137,18 +141,29 @@ function build(page: Fragment) {
     const targets = hits(point, tolerance)
     const tap = targets.find(hit => hit_handlers(hit)?.click)
     const drag = targets.find(hit => hit_handlers(hit)?.drag)
-    return {
-      click: tap && (() => hit_handlers(tap)!.click!(tap)),
-      drag: drag && capture_drag(drag, entries[drag.occurrence].frame),
+    const pointer = targets.find(hit => hit_handlers(hit)?.pointer)
+    const click = tap && (() => hit_handlers(tap)!.click!(tap))
+    let move: Press['drag'], send: Press['pointer']
+    if (drag) {
+      const { parent, matrix } = entries[drag.occurrence]
+      const motion = capture(drag, parent ?? { fragment: drag.fragment, matrix })
+      const handler = hit_handlers(drag)!.drag!
+      move = (dx, dy) => handler(motion(dx, dy))
     }
+    if (pointer) {
+      // Raw samples always belong to the target, even on a positioned child.
+      const motion = capture(pointer, { fragment: pointer.fragment, matrix: entries[pointer.occurrence].matrix })
+      const handler = hit_handlers(pointer)!.pointer!
+      send = (input, dx = 0, dy = 0) => handler({ ...input, ...motion(dx, dy) })
+    }
+    return { click, drag: move, pointer: send }
   }
   return { interactive, hits, press }
 }
 
 // Freeze the inverse transform at press time so a redraw cannot move the
 // coordinate system underneath a gesture. Preserve the grab offset on a handle.
-function capture_drag(hit: Hit, { fragment, matrix, position }: Frame) {
-  const handler = hit_handlers(hit)!.drag!
+function capture(hit: Hit, { fragment, matrix, position }: Frame) {
   const { canvas, size, content } = fragment
   const area = content ?? { x: 0, y: 0, ...size }
   const start = untransform_point(hit.point, matrix)!
@@ -172,8 +187,9 @@ function capture_drag(hit: Hit, { fragment, matrix, position }: Frame) {
     const pixels = make_point(dx, dy)
     point = make_point(point.x + dx, point.y + dy)
     const next = local(point)
-    handler({ hit, pixels, ...next, dx: next.x - previous.x, dy: next.y - previous.y })
+    const event = { hit, pixels, ...next, dx: next.x - previous.x, dy: next.y - previous.y }
     previous = next
+    return event
   }
 }
 

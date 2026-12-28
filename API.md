@@ -1697,6 +1697,13 @@ graphs and plots use Cartesian coordinates, and other elements use local pixels.
 Projected graphs report coordinates in the projected plane. Enable the
 `interactive` layout resource to include positioned `interactive-only` children.
 
+For freehand input, set `pointer={handler}` on an element. The host calls
+`press.pointer?.({ type, id, device }, dx, dy)` for `down`, every `move`, and
+`up` or `cancel`. Pass a stable pointer ID and device name. Page-pixel deltas
+default to zero. The handler receives these fields and the same coordinates as
+`drag`, always in the pressed element’s frame. A positioned child gets the
+pointer’s local coordinates even when its drag moves the parent-space anchor.
+
 ### Documents
 
 `Document` is an immutable top-level collection of one or more Page children,
