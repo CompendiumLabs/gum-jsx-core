@@ -300,6 +300,28 @@ function runBody(body: string, source: string, name: string, scope: Record<strin
     }
 }
 
+// A module host supplies bindings and resolves imports. Keep all source lines
+// intact, including a Gum entry point written as a return or a bare element.
+function compile_module(text: string): string {
+    const tree = parseJSX(text)
+    const statements = tree.body.filter((node: ASTNode) => node.type !== 'ImportDeclaration')
+    const [first] = statements
+    const bare = statements.length === 1 && first.type === 'ExpressionStatement' && isJSX(first.expression)
+    let out = '', pos = 0
+    for (const node of tree.body) {
+        out += text.slice(pos, node.start)
+        const body = transformNode(text, node)
+        if (node.type === 'ReturnStatement') {
+            const prefix = node.argument ? 'export default' : 'export default undefined'
+            out += prefix + body.slice('return'.length)
+        }
+        else if (bare && node === first) out += 'export default ' + body
+        else out += body
+        pos = node.end
+    }
+    return out + text.slice(pos)
+}
+
 // run Gum code with `scope` bound as its globals (see Env.scope) and
 // return what it evaluates to: the value of a bare jsx element, else what the
 // code returns
@@ -369,4 +391,4 @@ function runPrelude(text: string, scope: Record<string, any> = {}, debug: boolea
     return runBody(body, text, name, scope, debug)
 }
 
-export { runJSX, runPrelude, parseJSX }
+export { runJSX, runPrelude, parseJSX, compile_module, component }

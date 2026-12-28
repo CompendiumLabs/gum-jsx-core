@@ -1704,6 +1704,17 @@ default to zero. The handler receives these fields and the same coordinates as
 `drag`, always in the pressed element’s frame. A positioned child gets the
 pointer’s local coordinates even when its drag moves the parent-space anchor.
 
+### Module hosts
+
+`compile_module(source)` lowers JSX to JavaScript for a native ES module
+loader. Imports and exports stay in place. A single bare JSX element
+or a top-level `return` becomes the default export. End the last import
+with a semicolon if a bare element follows it.
+Create `const { scope, store } = module_scope(options)` for each program.
+Make `scope` available as globals in the program's own realm, including
+in imported modules. Wrap a render function with `new Program(fn, store)`.
+The host handles paths, loading and module lifetime.
+
 ### Documents
 
 `Document` is an immutable top-level collection of one or more Page children,

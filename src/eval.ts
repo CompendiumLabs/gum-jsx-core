@@ -1,6 +1,6 @@
 import { freeze_owned } from './lib/immutable'
 // The existing parser depends only on Acorn and source-error helpers, not layout.
-import { runJSX, runPrelude } from './lib/parse'
+import { component, runJSX, runPrelude } from './lib/parse'
 import { Element, define_element, define_component, element_children } from './engine/element'
 import { prefix_split, prefix_join } from './lib/props'
 import { Page } from './elems/page'
@@ -75,6 +75,16 @@ function evaluation_scope({ scope, seed }: EvaluateOptions, defaults: EvaluateOp
   }
 }
 
+// Share state and helpers across one host's module graph.
+function module_scope(options: EvaluateOptions = {}) {
+  const store = new Store(options.invalidate)
+  const scope = {
+    __COMPONENT__: component, state: store.state, params: store.params,
+    ...evaluation_scope(options, {}),
+  }
+  return { scope, store }
+}
+
 /** Reusable evaluation bindings and defaults; each call has its own locals and random stream. */
 class Evaluator {
   readonly scope: Readonly<Record<string, unknown>>
@@ -116,5 +126,5 @@ function evaluate_prelude(code: string, options: EvaluateOptions = {}): Record<s
   return default_evaluator.evaluate_prelude(code, options)
 }
 
-export { Evaluator, evaluate, evaluate_prelude }
+export { Evaluator, evaluate, evaluate_prelude, module_scope }
 export type { EvaluateOptions }
