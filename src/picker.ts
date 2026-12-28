@@ -124,7 +124,8 @@ function build(page: Fragment) {
     if (clip || clip_path) clips.pop()
   }
   visit(page, identity)
-  const search = index(entries)
+  // The index sorts in place. Keep entries in paint order for drag.occurrence.
+  const search = index(entries.slice())
   function hits(at: PointValue, tolerance = 0) {
     nonnegative(tolerance, 'Hit tolerance')
     const { x, y } = read_point(at, 'point')

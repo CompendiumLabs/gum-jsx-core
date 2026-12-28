@@ -4,7 +4,7 @@ import type { Alignment } from '../lib/composition'
 import { DEFAULTS } from '../engine/defaults'
 import { theme_color } from '../engine/theme'
 import { draw_rect } from '../engine/drawing'
-import { Element, content_child } from '../engine/element'
+import { Element } from '../engine/element'
 import type { ElementProps } from '../engine/element'
 import { make_fragment, place_fragment, frame_connection, content_bounds } from '../engine/fragment'
 import type { Fragment } from '../engine/fragment'
@@ -15,6 +15,7 @@ import {
 } from '../engine/geometry'
 import type { Rect, RectRadii, Size, InsetSpec } from '../engine/geometry'
 import type { LayoutQuery } from '../engine/pass'
+import { layout_layers } from './group'
 import { resolve_rect_radius } from './shapes'
 import type { RectRadius } from './shapes'
 import { px, resolve_length } from '../engine/units'
@@ -82,39 +83,42 @@ function box_layout(props: BoxProps, query: LayoutQuery, frame_cutout?: (size: S
     throw new TypeError('Box background and border_color must be paint strings')
   }
 
-  const child = content_child(props.children)
-  const layout = layout_content(child, query, add_insets(padding, border), props.align)
-  const { size, content, guides, overflow, placement } = layout
+  // Only the primary participates in alignment and natural sizing.
+  const insets = add_insets(padding, border)
+  const layout = layout_layers(props.children, query, (child, index) =>
+    layout_content(child, query, insets, props.align, index))
+  const { size, content, guides, overflow } = layout
   const rect = make_rect(0, 0, size.width, size.height)
   const radius = resolve_rect_radius(props.border_radius ?? 0, size, query.measure)
   const corners = make_clip(rect, radius).radius!
   const draw = background === 'none' ? [] : [draw_rect(rect,
     { fill: background, stroke: 'none', stroke_width: 0, opacity: query.style.opacity }, corners)]
-  const children = placement ? [placement] : []
+  let { children } = layout
+  const canvas = children.length > 1 ? {} : undefined
   const cutout = frame_cutout?.(size)
-  if (cutout && placement) {
-    const clipped = cutout_fragment(make_fragment({ name: 'Clip', size, children }), cutout)
-    children.splice(0, 1, place_fragment(clipped))
-  }
 
   // Overflow clipping applies inside the border, including the padding area.
-  // Draw the border last so content cannot paint over it when clipping is off.
-  if (props.clip && placement) {
+  let clip
+  if (props.clip && children.length) {
     const inner = deflate_size(size, border)
     const area = make_rect(border_width, border_width, inner.width, inner.height)
     const radius = map_radii(corners, value => {
       const { x, y } = read_point(value)
       return make_point(Math.max(0, x - border_width), Math.max(0, y - border_width))
     })
-    const clipped = make_fragment({ name: 'Clip', size, children,
-      clip: make_clip(area, radius) })
-    children.splice(0, 1, place_fragment(clipped))
+    clip = make_clip(area, radius)
   }
+  if ((clip || cutout) && children.length) {
+    const layers = make_fragment({ name: 'Clip', size, children, clip, canvas, content })
+    children = [place_fragment(cutout ? cutout_fragment(layers, cutout) : layers)]
+  }
+
+  // Draw the border last so no layer can cover it.
   if (border_width > 0 && border_color !== 'none') {
     children.push(place_fragment(frame_border(size, border_width, border_color, corners, query.style.opacity,
       cutout)))
   }
-  return make_fragment({ size, content, guides, overflow, draw, children,
+  return make_fragment({ size, content, guides, overflow, draw, children, canvas,
     ...frame_connection(props.id, make_clip(rect, corners)) })
 }
 

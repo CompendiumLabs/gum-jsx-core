@@ -310,14 +310,18 @@ Standalone evaluation functions delegate to a private, core-only evaluator.
 Creating an evaluator or importing an extension package does not change their
 bindings. Evaluators perform no font loading, layout, or rendering.
 
-`Page` accepts one content element and optional pixel width and height, written as
-`px(800)` or `"800px"`. Each
-omitted axis hugs the child's measured allocation, including any surrounding Boxes.
+`Page` accepts layered children and optional pixel width and height, written as
+`px(800)` or `"800px"`. Each omitted axis hugs the primary child's measured
+allocation, including any surrounding Boxes and reserved outsets.
 A fixed width with an omitted height supports reflowing documents; omitting both supports
 fully natural composition. An exact request can resize either axis. Established
-axes become child percentage references and available-space offers. A hugging
-axis remains indefinite during measurement; its final size is never fed back as
-a percentage basis. An empty unsized Page is 0×0.
+axes become percentage references and available-space offers for the primary.
+A hugging axis stays indefinite during primary measurement. An empty unsized Page is 0×0.
+
+The first child is primary by default. Mark one child `primary` to choose it
+explicitly. Siblings use [Group positioning](#positioned-groups) across the
+whole page, including space reserved for the primary's outsets. All layers
+paint in source order and share any final page scaling.
 
 On hugging axes, `max_width` and `max_height` first provide layout offers, then
 uniformly scale down the completed figure if it exceeds either maximum. Both
@@ -405,10 +409,9 @@ pass resolves shared style and sizing, runs the layout method, validates its siz
 and caches the fragment. Insets, placement, and decoration belong to elements.
 Element-specific properties are interpreted by the element's layout method.
 The direct stack parent interprets a child's `basis`, `grow`, and `shrink`.
-Stacks, grids, and single-content containers interpret `align_self`; these placement
-properties introduce no policy in the layout pass and do not inherit.
-Similarly, Group reads its direct children's `primary`, `pos`, and `anchor`. These properties
-do not move elements inside Box or a stack, or acquire behavior in LayoutPass.
+Stacks, grids, and containers with primary content interpret `align_self`.
+Group, Box, Frame, and Page read their direct children's `primary`, `pos`, and
+`anchor`. These placement properties do not inherit or move elements inside a stack.
 
 Set `debug` on an element to outline its allocated box in solid red and its
 content box, when provided, in dashed blue. The flag applies only to that element;
@@ -474,12 +477,16 @@ adopts its 100×100 result. Each element receives one layout query. See the
 [Box](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/elements/text/Box.md) and
 [Frame](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/elements/text/Frame.md) examples for related composition.
 
-Box has at most one content element; put text in an ordinary `Text` child. It
-hugs measured content unless its own sizing or an exact request fixes an axis.
-An available width is passed inward for reflow, without scaling glyphs or strokes.
-The shared `layout_content` operation deflates the request, queries the child,
-inflates its answer, selects the final size, and aligns the completed fragment.
-Page uses the same operation with no insets. Neither reconstructs source elements.
+Box and Frame measure the first child unless one direct child is marked
+`primary`. The primary supplies the natural size and guides. Use `align` or
+`align_self` to place it. An available width is passed inward for reflow,
+without scaling glyphs or strokes. Put plain text inside a `Text` child.
+
+The shared `layout_layers` function measures the primary once and positions
+the other children with [Group positioning](#positioned-groups). Their
+fractions refer to the entire inner rectangle after padding and border.
+They can paint behind or in front of the primary in source order without
+enlarging the box. Use a stack or grid as primary to measure several items.
 
 | Prop | Meaning |
 |---|---|
@@ -491,11 +498,11 @@ Page uses the same operation with no insets. Neither reconstructs source element
 | `background` | Local fill behind the content; default `"none"`. |
 | `border_radius` | Rounded outer corners; scalar, `{x,y}` / `[x,y]` pair, or side/corner object, default zero. Clamped to the box. |
 | `align` | `"start"`, `"center"`, `"end"`, `"fill"`, `"stretch"`, or a number from 0 to 1; also accepts `{x,y}` or `[x,y]`. Default start on both axes. |
-| `clip` | Clip the child inside the border, including the padding area; default false. |
+| `clip` | Clip all layers inside the border, including the padding area. Defaults to false. |
 
 Background and border are local decoration. Ordinary `fill`, `stroke`, and font
 props still inherit to children. `Frame` is Box with a default 1px border.
-The border paints above the child, wholly inside the frame, even when thicker
+The border paints above all children, wholly inside the frame, even when thicker
 than half the box. Its drawing construction introduces no extra ink overflow.
 
 Box and Frame honor an explicit `aspect`: `width={px(200)} aspect={1}` makes a
@@ -532,10 +539,11 @@ An exact axis, equal min/max limits, or an axis derived from one of these by an
 explicit aspect establishes a content reference before measurement.
 For example, `<Page width={px(360)}><Box width={1}>…</Box></Page>`
 gives Box a definite width, then gives its child that width minus padding and
-border. Box and Page can both hug height. A nonzero fractional child height on
-that unresolved axis produces a property-path error, without iteration.
+border. Box and Page can both hug height. A nonzero fractional height on the
+primary requires that axis to be established. Positioned siblings can use the
+height after measurement.
 
-Alignment positions the child's allocated box. Numeric alignment is dimensionless:
+Alignment positions the primary child's allocated box. Numeric alignment is dimensionless:
 0 is start, 0.5 center, and 1 end. Stretch sends an
 exact child request on axes established before measurement; other axes still
 hug. Center/end alignment may give oversized children negative offsets. Baselines
@@ -573,7 +581,7 @@ and flexible row children still require explicit flex weights.
 ```
 
 Use `align-self="start"` for a compact child inside a fill-aligned container.
-Box/Frame children can override either axis with an object (omitted axes inherit),
+A Box or Frame's primary child can override either axis with an object (omitted axes inherit),
 or both with a scalar/tuple. The child's own `align` still arranges its contents.
 `Box`, `Frame`, `HStack`, and `VStack` retain their ordinary sizing defaults.
 

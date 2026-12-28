@@ -77,6 +77,13 @@ const tests: Record<string, () => void> = {
     const width = render_element(child, { wrap, request: make_request({ width: exact(300) }) })
     assert.deepEqual(width.size, { width: 300, height: 200 })
     assert.deepEqual(width.fragment.children[0].transform, [0.25, 0, 0, 0.25, 0, 0])
+
+    // The marker scales with the artwork but stays anchored to the page corner.
+    const mark = new Rect({ pos: [1, 1], anchor: 'end', width: px(20), height: px(20) })
+    const page = new Page({ ...wrap, children: [child, mark] })
+    const layers = new LayoutPass().layout(page, make_request({ width: exact(300) }))
+    assert.deepEqual(layers.children[1].transform, layers.children[0].transform)
+    assert.deepEqual(layers.children[1].offset, { x: 295, y: 195 })
   },
 
   'fitting includes reserved outsets and scales their offsets and guides'() {

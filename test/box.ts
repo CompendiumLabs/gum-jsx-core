@@ -312,8 +312,31 @@ const tests: Record<string, () => void> = {
     const border = pass.layout(new Box({ border_width: px(20), width: px(10), height: px(8) }))
     assert.deepEqual(border.ink, { x: 0, y: 0, width: 10, height: 8 })
     assert.doesNotMatch(render_svg(border), /NaN|Infinity/)
-    assert.throws(() => pass.layout(new Box({ children: [new Rect(), new Rect()] })), /one content/)
     assert.throws(() => pass.layout(new Box({ padding: px(-1) })), /padding/)
+  },
+
+  'Box, Frame and Page default to the first child and allow a primary above a background'() {
+    const label = new Fixed({ content_width: px(80), content_height: px(40) })
+    const primary = new Fixed({ ...label.props, primary: true })
+    const badge = new Rect({ width: 0.25, height: px(10), pos: [1, 0], anchor: [1, 0] })
+    const background = new Rect({ width: 1, height: 1 })
+    for (const Container of [Box, Frame, Page]) {
+      const padding = Container === Page ? {} : { padding: [px(8), px(4)] as const }
+      const pass = new LayoutPass()
+      const plain = pass.layout(new Container({ ...padding, children: label }))
+      const front = pass.layout(new Container({ ...padding, children: [label, badge] }))
+      const both = pass.layout(new Container({ ...padding, children: [background, primary, badge] }))
+      const { x, y } = plain.children[0].offset
+      assert.deepEqual(front.size, plain.size)
+      assert.deepEqual(both.size, plain.size)
+      assert.deepEqual(both.guides, plain.guides)
+      assert.deepEqual(both.children[0].offset, { x, y })
+      assert.deepEqual(both.children[0].fragment.size, { width: 80, height: 40 })
+      assert.deepEqual(both.children[1].offset, { x, y })
+      assert.deepEqual(front.children[1].offset, { x: x + 60, y })
+      assert.deepEqual(both.children[2], front.children[1])
+      assert.throws(() => pass.layout(new Container({ children: [primary, primary] })), /at most one primary/)
+    }
   },
 
   'rounded clipping preserves overflow and borders stay inside the allocated frame'() {
