@@ -142,7 +142,7 @@ const tests: Record<string, () => void> = {
     const fragment = new LayoutPass().layout(root)
     assert.deepEqual(fragment.children[0].fragment.size, { width: 80, height: 32 })
     assert.equal(evaluate('return 42'), 42)
-    for (const value of ['hello', false, 0, null, undefined, { answer: 42 }, [1, 2], () => 42]) {
+    for (const value of ['hello', false, 0, null, undefined, { answer: 42 }, [1, 2]]) {
       assert.equal(evaluate('return value', { scope: { value } }), value)
     }
     assert.equal(evaluate('const value = 42'), undefined)

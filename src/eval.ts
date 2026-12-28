@@ -5,7 +5,7 @@ import { Element, define_element, define_component, element_children } from './e
 import { prefix_split, prefix_join } from './lib/props'
 import { Page } from './elems/page'
 import { Document } from './document'
-import { Interact } from './interact'
+import { Program, Store } from './state'
 import { PngImage } from './elems/image'
 import { Rect, RoundedRect, Square, Circle, Ellipse, Path, Dot } from './elems/shapes'
 import { Box, Frame } from './elems/box'
@@ -45,7 +45,7 @@ import { Projection } from './engine/projection'
 import { polar_projection, log_projection, isometric_projection, orthographic_projection, perspective_projection } from './lib/projections'
 import { read_coordinate, copy_coordinate } from './engine/coordinate'
 
-type EvaluateOptions = Readonly<{ scope?: Readonly<Record<string, unknown>>; name?: string; seed?: number }>
+type EvaluateOptions = Readonly<{ scope?: Readonly<Record<string, unknown>>; name?: string; seed?: number; invalidate?: () => void }>
 
 function evaluation_scope({ scope, seed }: EvaluateOptions, defaults: EvaluateOptions): Record<string, unknown> {
   const rng = new RNG(seed ?? defaults.seed)
@@ -53,7 +53,7 @@ function evaluation_scope({ scope, seed }: EvaluateOptions, defaults: EvaluateOp
     ...constants, ...math, ...arrays, ...vectors, interp, palette, RNG, THEMES, theme_color,
     setSeed: (seed: number) => { rng.setSeed(seed); },
     random: rng.random, uniform: rng.uniform, normal: rng.normal, integer: rng.integer,
-    Document, Interact, Page, PngImage, Box, Frame, HStack, VStack, Spacer, Grid, Group, Rect, RoundedRect, Square, Circle, Ellipse,
+    Document, Page, PngImage, Box, Frame, HStack, VStack, Spacer, Grid, Group, Rect, RoundedRect, Square, Circle, Ellipse,
     Path, Dot, Text, Span,
     Graph, GraphGroup, Plot, BarPlot, Legend, LegendItem, OuterLabel, Overlay, TransformBox, Rotate, Attach,
     Line, HLine, VLine, UnitLine, Polygon, Triangle, Polyline, Spline, RoundedLine,
@@ -80,17 +80,22 @@ class Evaluator {
   readonly scope: Readonly<Record<string, unknown>>
   readonly name?: string
   readonly seed?: number
+  readonly invalidate?: () => void
 
-  constructor({ scope = {}, name, seed }: EvaluateOptions = {}) {
+  constructor({ scope = {}, name, seed, invalidate }: EvaluateOptions = {}) {
     // Snapshot the bindings, retaining the identity of supplied objects and closures.
     this.scope = freeze_owned({ ...scope })
     this.name = name
     this.seed = seed
+    this.invalidate = invalidate
   }
 
-  /** Return the source's result unchanged, without performing layout. */
+  /** A returned render function owns one set of cells for its lifetime. */
   evaluate(code: string, options: EvaluateOptions = {}): any {
-    return runJSX(code, evaluation_scope(options, this), false, options.name ?? this.name ?? 'gum.jsx')
+    const store = new Store(options.invalidate ?? this.invalidate)
+    const scope = { state: store.state, params: store.params, ...evaluation_scope(options, this) }
+    const value = runJSX(code, scope, false, options.name ?? this.name ?? 'gum.jsx')
+    return typeof value === 'function' ? new Program(value, store) : value
   }
 
   /** Return top-level bindings for explicit reuse in later evaluations. */

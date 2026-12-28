@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  Page, Document, Interact, Rect, Text, Fonts, LayoutPass, evaluate, make_viewport, layout_document, layout_element, render_element,
+  Page, Document, Program, create_picker, Rect, Text, Fonts, LayoutPass, evaluate, make_viewport, layout_document, layout_element, render_element,
   make_request, exact, px, THEMES,
 } from '../src/index'
 import type { Fragment } from '../src/index'
@@ -127,81 +127,91 @@ const tests: Record<string, () => void> = {
     assert.equal(pass.stats.layouts, 0)
   },
 
-  'Interact renders one pose by default and supplies pages for a Document'() {
+  'named state supplies slider bounds and independent document poses'() {
     const model = evaluate(`
-      <Interact
-        params={{ page: { value: 1, min: 1, max: 3, step: 1 } }}
-        render={({ page }) => <Page width={px(page * 100)} height={px(80)} />}
-      />
+      const p = params({ page: { value: 1, min: 1, max: 3, step: 1 } })
+      return () => <Page width={px(p.page * 100)} height={px(80)} />
     `)
-    assert.ok(model instanceof Interact)
+    assert.ok(model instanceof Program)
     assert.deepEqual(render_element(model).size, { width: 100, height: 80 })
     const pages = [0, 1.6, 5].map(page => model.render({ page }))
     const result = layout_element(new Document({ children: pages }))
     assert.deepEqual(result.pages.map(page => page.size.width), [100, 200, 300])
-    assert.deepEqual(model.defaults, { page: 1 })
+    assert.deepEqual(model.values, { page: 1 })
     assert.throws(() => model.render({ page: Infinity }), /finite/)
-    assert.throws(() => model.render({ typo: 2 }), /Unknown Interact parameter/)
+    assert.throws(() => model.render({ typo: 2 }), /Unknown parameter/)
   },
 
-  'Interact maps a rotated anchor into data coordinates and preserves other inputs'() {
+  'state batches writes and reuses the tree until a real change'() {
+    let updates = 0
     const model = evaluate(`
-      <Interact
-        params={{ x: { value: 4 }, y: { value: 3 } }}
-        render={({ x, y }) => (
-          <Box padding={px(10)}>
-            <Rotate angle={90}>
-              <Graph width={px(200)} height={px(100)} xlim={[10, 0]} ylim={[-5, 5]}>
-                <Circle pos={[x, y]} anchor="end" handle={([x]) => ({ x })} width={px(4)} />
-              </Graph>
-            </Rotate>
-          </Box>
-        )}
-      />
+      const n = state(10)
+      return () => <Rect width={px(n.value)} height={px(10)} fill={blue}
+        click={() => n.value++} drag={() => n.value = n.value} />
+    `, { invalidate: () => updates++ })
+    assert.ok(model instanceof Program)
+    const first = model.render()
+    const press = create_picker(layout_element(model).fragment).press([5, 5])
+    press.drag!(10, 0)
+    assert.equal(model.render(), first)
+    assert.equal(updates, 0)
+    press.click!()
+    press.click!()
+    assert.equal(updates, 1)
+    assert.ok(model.dirty)
+    assert.equal(render_element(model).size.width, 12)
+    assert.ok(!model.dirty)
+  },
+
+  'drag follows a rotated anchor in data coordinates'() {
+    const model = evaluate(`
+      const p = params({ x: { value: 4 }, y: { value: 3 } })
+      return () => (
+        <Box padding={px(10)}>
+          <Rotate angle={90}>
+            <Graph width={px(200)} height={px(100)} xlim={[10, 0]} ylim={[-5, 5]}>
+              <Circle pos={[p.x, p.y]} anchor="end" width={px(10)} fill={blue}
+                drag={({ x, y }) => { p.x = x; p.y = y }} />
+            </Graph>
+          </Rotate>
+        </Box>
+      )
     `)
-    assert.ok(model instanceof Interact)
+    assert.ok(model instanceof Program)
     const { fragment, svg } = render_element(model)
-    const [grip] = model.grips(fragment)
-    assert.equal(grip.label, 'Circle')
-    assert.ok(Math.hypot(grip.point.x - 90, grip.point.y - 130) < 1e-9)
-    const [x, y] = grip.unmap({ x: 50, y: 90 })
+    const { drag } = create_picker(fragment).press([95, 125])
+    drag!(-40, -40)
+    const { x, y } = model.values
     assert.ok(Math.hypot(x - 6, y + 1) < 1e-9)
-    assert.deepEqual(model.drag(grip, [x, y], { y: 2 }), { x: 6, y: 2 })
-    assert.ok(!svg.includes('handle'))
+    assert.ok(!svg.includes('drag'))
   },
 
-  'Interact measures drags in each canvas behind positioned handles'() {
+  'nested canvas drags use local deltas and respect plot margins'() {
     const model = evaluate(`
-      <Interact
-        params={{ x: { value: 2 }, y: { value: 3 } }}
-        render={({ x, y }) => (
-          <Group width={px(220)} height={px(120)} drag={([x, y]) => ({ x, y })}>
-            <Plot
-              axis={false} margin={px(10)} xlim={[x + 5, x - 5]} ylim={[y - 3, y + 3]}
-              drag={([dx, dy], start) => ({ x: start.x - dx, y: start.y - dy })}
-            >
-              <Circle pos={[x, y]} width={px(8)} handle={["x", "y"]} />
-            </Plot>
-          </Group>
-        )}
-      />
+      const p = params({ x: { value: 15 }, y: { value: 26 } })
+      return () => (
+        <Group width={px(220)} height={px(120)} drag={({ dx, dy }) => { p.x = dx; p.y = dy }}>
+          <Plot
+            axis={false} margin={px(10)} xlim={[p.x + 5, p.x - 5]} ylim={[p.y - 3, p.y + 3]}
+            drag={({ dx, dy }) => { p.x -= dx; p.y -= dy }}
+          >
+            <Circle pos={[p.x, p.y]} width={px(8)} fill={blue} drag={({ x }) => p.x = x} />
+          </Plot>
+        </Group>
+      )
     `)
-    assert.ok(model instanceof Interact)
-    const { element, values } = model.pose({ x: 15, y: 26 })
-    const [canvas, plot, dot] = model.grips(layout_element(element).fragment)
-    assert.equal(canvas.kind, 'drag')
-    assert.deepEqual(canvas.unmap({ x: 110, y: 30 }), [0.5, 0.25])
-
-    // The plot excludes its margins. Right and down decrease both data axes.
-    assert.equal(plot.kind, 'drag')
-    assert.deepEqual(plot.bounds, { x: 10, y: 10, width: 200, height: 100 })
-    assert.ok(plot.contains(dot.point) && !plot.contains({ x: 5, y: 60 }))
-    assert.deepEqual(plot.unmap(plot.point), [0, 0])
-    const delta = plot.unmap({ x: plot.point.x + 100, y: plot.point.y + 25 })
-    assert.deepEqual(delta, [-5, -1.5])
-    assert.deepEqual(model.drag(plot, delta, values), { x: 20, y: 27.5 })
-    assert.equal(dot.kind, 'handle')
-    assert.deepEqual(dot.unmap(dot.point), [15, 26])
+    assert.ok(model instanceof Program)
+    const picker = create_picker(layout_element(model).fragment)
+    picker.press([110, 60]).drag!(20, 0)
+    assert.deepEqual(model.values, { x: 14, y: 26 })
+    const { drag } = picker.press([20, 20])
+    drag!(100, 25)
+    assert.deepEqual(model.values, { x: 19, y: 27.5 })
+    picker.update(layout_element(model).fragment)
+    drag!(20, 0)
+    assert.deepEqual(model.values, { x: 20, y: 27.5 })
+    picker.press([5, 60]).drag!(110, 30)
+    assert.deepEqual(model.values, { x: 0.5, y: 0.25 })
   },
 
   'documents snapshot page order and defaults without laying out content'() {

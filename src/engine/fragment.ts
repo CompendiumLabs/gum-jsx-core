@@ -3,7 +3,6 @@ import type { HitSpec, HitTarget } from './target'
 import { freeze_owned } from '../lib/immutable'
 import { finite } from '../lib/checks'
 import { copy_coordinates } from './coordinates'
-import { HandleRef } from './handle'
 import type { Coordinates } from './coordinates'
 import { drawing_ink, copy_drawing } from './drawing'
 import type { Drawing } from './drawing'
@@ -43,8 +42,8 @@ interface Fragment<Draw = Drawing> {
   readonly outset?: Insets
   readonly draw: readonly Draw[]
   readonly children: readonly Placement<Draw>[]
-  // A drag covers this allocation, independent of child ink or overflow.
-  readonly drag?: HandleFrame
+  // A canvas maps pointer positions back to fractions or Cartesian coordinates.
+  readonly canvas?: CanvasFrame
   readonly content?: Rect
   readonly clip?: Clip
   // Local nonzero-winding path; intersects clip when both are present.
@@ -54,15 +53,12 @@ interface Fragment<Draw = Drawing> {
   readonly connection_scope?: boolean
 }
 
-// Handles live in the parent's coordinate system, independent of the child's
-// anchor, allocation or ink. The token identifies this pose's updater.
-type HandleFrame = Readonly<{ ref: HandleRef; coordinates?: Coordinates }>
-type HandlePlacement = HandleFrame & Readonly<{ point: Point }>
+type CanvasFrame = Readonly<{ coordinates?: Coordinates }>
 
 // A parent owns placement; the same child fragment can have many placements.
 interface Placement<Draw = Drawing> {
   readonly key?: string
-  readonly handle?: HandlePlacement
+  readonly position?: Point
   readonly fragment: Fragment<Draw>
   readonly offset: Point
   readonly transform?: Transform
@@ -83,7 +79,7 @@ type FragmentSpec = Readonly<{
   outset?: Insets
   draw?: readonly Drawing[]
   children?: readonly Placement[]
-  drag?: HandleFrame
+  canvas?: CanvasFrame
   content?: Rect
   clip?: Clip
   clip_path?: readonly PathCommand[]
@@ -126,11 +122,11 @@ function transform_guides(guides: Guides, y: number, scale = 1): Guides {
     .map(([key, value]) => [key, finite(y + scale * value, `guide ${key}`)])))
 }
 
-// Both canvas deltas and positioned handles need a reversible coordinate frame.
-function copy_frame({ ref, coordinates }: HandleFrame): HandleFrame {
-  if (!(ref instanceof HandleRef)) throw new TypeError('Expected a handle token')
-  if (coordinates?.projection) throw new TypeError('drag and handle require Cartesian coordinates')
-  return { ref, coordinates: coordinates && copy_coordinates(coordinates) }
+// Projected graphs report drags in their displayed Cartesian plane.
+function copy_canvas({ coordinates }: CanvasFrame) {
+  if (!coordinates) return freeze_owned({})
+  const { projection, ...plane } = coordinates
+  return freeze_owned({ coordinates: copy_coordinates(plane) })
 }
 
 // Own drawing and placement data, then aggregate geometry once during layout.
@@ -143,10 +139,9 @@ function make_fragment(spec: FragmentSpec): Fragment {
   const draw = (spec.draw ?? []).map(copy_drawing)
   const children = (spec.children ?? []).map(child => {
     const placed = place_fragment(child.fragment, child.offset, child.transform, child.key)
-    if (!child.handle) return placed
-    const { point } = child.handle
-    const handle = freeze_owned({ ...copy_frame(child.handle), point: make_point(point.x, point.y) })
-    return freeze_owned({ ...placed, handle })
+    if (!child.position) return placed
+    const { x, y } = child.position
+    return freeze_owned({ ...placed, position: make_point(x, y) })
   })
 
   // Custom leaves may supply more precise ink; drawing bounds are the default.
@@ -207,7 +202,7 @@ function make_fragment(spec: FragmentSpec): Fragment {
     overflow: bounds_overflow(size, bounds),
     ...(Object.values(outset).some(Boolean) ? { outset } : {}),
     draw: freeze_owned(draw), children: freeze_owned(children),
-    ...(spec.drag === undefined ? {} : { drag: freeze_owned(copy_frame(spec.drag)) }),
+    ...(spec.canvas && { canvas: copy_canvas(spec.canvas) }),
     ...(content === undefined ? {} : { content }),
     ...(clip === undefined ? {} : { clip }),
     ...(clip_path === undefined ? {} : { clip_path }),
@@ -249,7 +244,7 @@ function source_fragment(fragment: Fragment, source_key: string | undefined): Fr
   if (source_key === undefined || fragment.source_key === source_key) return fragment
   const result: Fragment = fragment.source_key === undefined
     ? { ...fragment, source_key }
-    : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined, drag: undefined,
+    : { ...fragment, source_key, clip: undefined, clip_path: undefined, debug: undefined, canvas: undefined,
       hit: undefined, hit_indices: undefined,
       draw: freeze_owned([]), children: freeze_owned([place_fragment(
         fragment_metadata(fragment, { connection: undefined }),

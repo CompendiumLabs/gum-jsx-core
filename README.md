@@ -38,10 +38,9 @@ optional title. `layout_document` (or `layout_element`) returns
 laid-out fragments ready for PDF or PPTX export. `render_element` instead returns
 an SVG result for each page. See the [Document reference](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/elements/text/Document.md).
 
-Use a top-level [Interact](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/elements/text/Interact.md)
-for adjustable drawings. Evaluate it once and call `model.render(overrides)`
-to get an ordinary element for each pose. Passing the model directly to
-`render_element` uses its defaults. Studio provides sliders and drag handles.
+For a live drawing, declare `state(initial)` and return a render function.
+Gum evaluates the source once. [Drag callbacks](https://github.com/CompendiumLabs/gum-jsx-docs/blob/master/docs/guides/text/dragging.md)
+can change state or named numeric parameters. See [the API](API.md#state-and-events).
 
 Evaluation executes JavaScript in the host environment. Use trusted source or
 provide a separate isolation boundary in your application.

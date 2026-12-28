@@ -259,8 +259,8 @@ and function components; values are unchanged and the last attribute wins when
 both spellings are used. JavaScript object keys, including spread props, keep
 their spelling, so use underscores there.
 
-`evaluate(code, { scope?, name?, seed? })` evaluates a bare JSX element or JavaScript that
-returns one. Function components, spreads, and JSX fragments work through the
+`evaluate(code, { scope?, name?, seed?, invalidate? })` evaluates JSX or JavaScript.
+A returned function becomes a [Program](#state-and-events). Function components, spreads, and JSX fragments work through the
 existing Acorn parser; no old element or layout engine is used. Extra scope values
 belong to this evaluation. This runs ordinary trusted JavaScript, with its normal
 access to the host runtime.
@@ -268,10 +268,9 @@ access to the host runtime.
 `evaluate_prelude(code, { scope?, name?, seed? })` evaluates declarations and returns
 their top-level bindings. Pass them in `evaluate`'s `scope` to share data and JSX
 helpers across figures. Each call runs the prelude once; reuse the returned
-bindings to retain shared objects and closures. Prelude evaluation includes the
-same built-in helpers as `evaluate`.
+bindings to retain shared objects and closures. Declare state and parameters in the drawing so each evaluation owns its values.
 
-`new Evaluator({ scope?, name?, seed? })` configures reusable bindings and defaults.
+`new Evaluator({ scope?, name?, seed?, invalidate? })` configures reusable bindings and defaults.
 Its `evaluate(code, options?)` and `evaluate_prelude(code, options?)` methods accept
 the same `EvaluateOptions` as the standalone functions. Core bindings are always
 included; constructor scope overrides core bindings, and per-call scope overrides
@@ -1579,7 +1578,7 @@ tagged: `{ kind: 'svg', svg, size, fragment, pass }` for an element, or
 `{ kind: 'value', value }` for any other evaluated result, which hosts print
 instead. `layout_element` stops at the fragment and `make_viewport` performs only
 the wrapping. Both `render_element` and `layout_element` return the narrower
-element result when the argument is statically an `Element` or `Interact`.
+element result when the argument is statically an `Element` or `Program`.
 
 `Page` is the format-independent output boundary, replacing the former `Svg`
 element with the same sizing, background, and clipping behavior. A standalone
@@ -1635,77 +1634,38 @@ index. For low-level drawing, pass `hit: { id, index, area, padding, click }`
 to `make_fragment` or use `with_hit(fragment, { id, area: "bounds" })` to
 attach a target to cached geometry. All fields are optional.
 
-### Interactive parameters
+### State and events
 
-`Interact` is a top-level description of one parameterized drawing. For example,
-
-```jsx
-<Interact
-  params={{ x: { value: 0.4, min: 0, max: 1, step: 0.01 } }}
-  render={({ x }) => (
-    <Group width={px(400)} height={px(100)}>
-      <Circle pos={[x, 0.5]} width={px(20)} fill={blue} handle={([x]) => ({ x })} />
-    </Group>
-  )}
-/>
-```
-
-Evaluate the source once. `make_viewport(model)`, `layout_element(model)` and `render_element(model)`
-use `model.render()`, which returns an ordinary element at `model.defaults`.
-`model.render({ x: 0.7 })` renders a different pose. `model.resolve(overrides)`
-merges with the defaults, snaps to optional positive steps from `min` (or zero)
-and clamps to bounds. Declare finite defaults on the grid and within bounds.
-`model.pose(overrides)` returns `{ element, values }` with the exact resolved
-values passed to the drawing, so hosts can display the same numbers.
-
-Give a positioned child of a Group, Graph, Plot, BarPlot or Network a `handle`.
-Its updater takes `([x, y], start)` and returns the parameters to change.
-For direct coordinates, `handle={["x", "y"]}` is shorthand for
-`handle={([x, y]) => ({ x, y })}`. Both names must be distinct declared
-parameters. The element supplies the entire appearance of the control.
-
-For a gesture anywhere on the canvas, give the container a `drag` function.
-It takes `([dx, dy], start)` and returns a partial parameter update. The pair
-is the total displacement since pointer down in the units of a child's numeric
-`pos`. For example, a graph centered on `cx` and `cy` can pan under the pointer.
+Declare cells once and return a function that reads them.
 
 ```jsx
-<Graph
-  xlim={[cx - 5, cx + 5]} ylim={[cy - 3, cy + 3]} clip
-  drag={([dx, dy]) => ({ cx: cx - dx, cy: cy - dy })}
->
-  <Circle pos={[x, y]} width={px(20)} fill={blue} handle={["x", "y"]} />
-</Graph>
+const n = state(0)
+return () => <Text click={() => n.value++}>{n.value}</Text>
 ```
 
-Group measures fractions, positive right and down. The Cartesian containers
-use their resolved data spans, respecting reversed limits and axis flips.
-Plot and BarPlot use the inner data area. A custom projection has no inverse,
-so wrap a projected Graph in a Group to drag in fractions. The binding adds
-no children or ink.
+`evaluate(source, { invalidate })` wraps a returned function in a `Program`.
+A plain element or document still works. Each program owns its cells. Assignment
+uses `Object.is`, so replace arrays and objects. The first change after a render
+marks the program dirty and calls the optional host callback once. The host
+schedules a redraw. `program.render()` reuses the tree until then. Pass a shared
+`LayoutPass` to `layout_element` to reuse layout for unchanged subtrees.
 
-For a live preview, use a separate
-`new LayoutPass({ interactive: { value: true, version: 1 } })`.
-This includes positioned children marked `interactive-only` in JSX
-(`interactive_only` in JavaScript). Ordinary passes omit those children.
-Other draggable elements appear in both layouts.
+For sliders, declare `const p = params({ x: { value: 1, min: 0, max: 5, step: 0.1 } })`.
+Read and write `p.x` directly. Only `value` is required. The program exposes
+`params`, `defaults` and current `values`. Call `program.set({ x: 2 })` for a live edit.
+Use `program.render({ x: 2 })` to sample
+a pose with overrides on the declared defaults, leaving the live values intact.
+Static renderers use the initial tree on a fresh evaluation.
 
-Call `model.grips(fragment)` after layout. Each grip has a `label`, page-space
-`bounds` and a page-space reference `point`. Grips are ordered back to front,
-with canvas drags first and positioned handles last. Test in reverse order.
-
-- For `kind === "handle"`, target the artwork's bounds. The reference is
-  the positioned anchor and `unmap` returns its new coordinates.
-- For `kind === "drag"`, use `grip.contains(pagePoint)` to respect transforms
-  and clipping. The reference is the canvas origin and `unmap` returns
-  displacement. The origin itself can lie outside the visible region.
-
-Save the grip, starting parameter values and page scale at pointer down.
-For both kinds, add the total page-space pointer displacement to `grip.point`,
-then call `model.drag(grip, grip.unmap(target), start)` to get resolved values
-for the next pose. Use `grip.update(pair, start)` for the raw partial update.
-Only a token for the binding reaches the element and fragment. The updater
-stays associated with the pose that created it.
+Call `picker.press(point)` once per pointer. Keep the returned callbacks until
+release or cancellation. Call `drag?.(dx, dy)` with incremental page pixels or
+`click?.()` for a tap. The captured target survives `picker.update(fragment)`.
+Use `drag={({ x, y }) => { p.x = x; p.y = y }}` on a positioned child.
+The event includes the press `hit`, the moved anchor or pointer `x, y`, incremental
+`dx, dy` in the same units, and the raw page delta `pixels`. Groups use fractions,
+graphs and plots use Cartesian coordinates, and other elements use local pixels.
+Projected graphs report coordinates in the projected plane. Enable the
+`interactive` layout resource to include positioned `interactive-only` children.
 
 ### Documents
 

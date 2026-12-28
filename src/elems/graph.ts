@@ -1,4 +1,4 @@
-import { canvas_props, drag_frame, group_size, position_child, positioned_children } from './group'
+import { group_size, position_child, positioned_children } from './group'
 import type { GroupProps } from './group'
 import { infer_coordinates } from '../engine/coordinates'
 import type { Coordinates, CoordinateSpec } from '../engine/coordinates'
@@ -19,7 +19,7 @@ type GraphData = Omit<GraphProps, 'projection'> & Readonly<{ projection?: Projec
 type GraphGroupProps = ElementProps & Readonly<{ clip?: boolean }>
 
 const GRAPH_GROUP_OWNED = [
-  'pos', 'anchor', 'handle',
+  'pos', 'anchor',
   'width', 'height', 'min_width', 'max_width', 'min_height', 'max_height',
   'aspect', 'fit', 'fit_align',
 ] as const
@@ -53,7 +53,7 @@ class Graph extends Element<GraphData, GraphProps> {
     if (projection !== undefined && !props.coord && (!props.xlim || !props.ylim)) {
       throw new TypeError('Graph projection needs explicit xlim and ylim (or coord) in projected space')
     }
-    return { ...canvas_props(props), ...(projection === undefined ? {} : {
+    return { ...props, ...(projection === undefined ? {} : {
       projection: projection instanceof Projection ? projection : new Projection(projection),
     }) }
   }
@@ -68,7 +68,7 @@ class Graph extends Element<GraphData, GraphProps> {
     const children = graph_children(positioned_children(props.children, query), query, size, coordinates)
     const area = make_rect(0, 0, size.width, size.height)
     return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined,
-      drag: drag_frame(props, coordinates) })
+      canvas: { coordinates } })
   }
 }
 
@@ -89,7 +89,8 @@ class GraphGroup extends Element<GraphGroupProps> {
     const size = group_size(query)
     const children = graph_children(positioned_children(props.children, query), query, size, query.coordinates)
     const area = make_rect(0, 0, size.width, size.height)
-    return make_fragment({ size, children, content: area, clip: props.clip ? area : undefined })
+    return make_fragment({ size, children, content: area, canvas: { coordinates: query.coordinates },
+      clip: props.clip ? area : undefined })
   }
 }
 

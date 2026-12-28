@@ -16,9 +16,11 @@ type Hit = Readonly<{
   placement?: Placement
   occurrence: number
 }>
+type Drag = Readonly<{ hit: Hit; x: number; y: number; dx: number; dy: number; pixels: Point }>
 type HitHandler = (hit: Hit) => void
 type Handlers<T extends Hit = Hit> = Readonly<{
   click?(hit: T): void
+  drag?(event: Drag): void
   hover?(hit: T): void
   enter?(hit: T): void
   leave?(hit: T): void
@@ -51,15 +53,15 @@ class HitRef {
   }
 }
 
-function event_ref({ click, hover, enter, leave }: Handlers) {
-  if (click === undefined && hover === undefined && enter === undefined && leave === undefined) return
-  return new HitRef({ click, hover, enter, leave })
+function event_ref({ click, drag, hover, enter, leave }: Handlers) {
+  if ([click, drag, hover, enter, leave].every(handler => handler === undefined)) return
+  return new HitRef({ click, drag, hover, enter, leave })
 }
 
 function bind_handlers<T extends HitProps>(props: T): T {
   const ref = event_ref(props)
   if (!ref) return props
-  const { click, hover, enter, leave, ...data } = props
+  const { click, drag, hover, enter, leave, ...data } = props
   return { ...data, hit_ref: ref } as T
 }
 
@@ -87,4 +89,4 @@ function element_target(props: HitProps & { id?: string; source_key?: string },
 }
 
 export { HitRef, bind_handlers, copy_target, element_target, hit_handlers }
-export type { Handlers, Hit, HitHandler, HitArea, HitProps, HitSpec, HitTarget }
+export type { Handlers, Drag, Hit, HitHandler, HitArea, HitProps, HitSpec, HitTarget }

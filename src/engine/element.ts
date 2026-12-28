@@ -11,7 +11,6 @@ import type { LayoutQuery } from './pass'
 import type { StyleSpec } from './style'
 import type { DataBounds } from './coordinates'
 import { Projection } from './projection'
-import { HandleRef } from './handle'
 
 type Child = Element | string | number | boolean | null | undefined | readonly Child[]
 type ElementProps = SizeSpec & FitSpec & HitProps & StyleSpec & FlexSpec & PositionSpec & Readonly<{
@@ -42,7 +41,7 @@ type ElementOptions<Props, Input> = Readonly<{
 
 // Snapshot source data while preserving immutable elements and behavior tokens.
 function copy_data<T>(value: T, active = new Set<object>()): T {
-  if (value instanceof Element || value instanceof Projection || value instanceof HandleRef || value instanceof HitRef) return value
+  if (value instanceof Element || value instanceof Projection || value instanceof HitRef) return value
   if (typeof value === 'function') {
     throw new TypeError('Define behavior on the element type; source data cannot contain functions')
   }
@@ -61,13 +60,9 @@ function copy_data<T>(value: T, active = new Set<object>()): T {
   return freeze_owned(result) as T
 }
 
-// Extract event handlers and positioned updaters before snapshotting ordinary data.
-// Reusing props (including component adoption) preserves the original token.
+// Event callbacks stay behind a token when the element is adopted or cloned.
 function copy_props<T extends Partial<ElementProps>>(props: T): T {
-  props = bind_handlers(props)
-  const { handle } = props
-  if (handle === undefined || handle instanceof HandleRef) return copy_data(props)
-  return copy_data({ ...props, handle: new HandleRef(handle) })
+  return copy_data(bind_handlers(props))
 }
 
 // Snapshot optional defaults once; each instance overrides them with its own data.

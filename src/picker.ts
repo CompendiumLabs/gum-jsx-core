@@ -1,3 +1,4 @@
+import { unmap_point } from './engine/coordinates'
 import { content_bounds } from './engine/fragment'
 import type { Fragment, Placement } from './engine/fragment'
 import {
@@ -12,14 +13,19 @@ import { visible } from './engine/visibility'
 import type { ClipFrame } from './engine/visibility'
 import { nonnegative } from './lib/checks'
 
+// Hosts capture a press once and supply incremental page-pixel motion.
+type Press = Readonly<{ click?: () => void; drag?: (dx: number, dy: number) => void }>
+type Frame = { fragment: Fragment; matrix: Transform; position?: Point }
 type Picker = Readonly<{
   interactive: boolean
   update(fragment: Fragment): void
   hits(point: PointValue, tolerance?: number): readonly Hit[]
+  press(point: PointValue, tolerance?: number): Press
   click(point: PointValue, tolerance?: number): Hit | undefined
   move(point: PointValue | null, tolerance?: number): Hit | undefined
 }>
 type Entry = {
+  frame: Frame
   bounds: Rect
   test: (point: Point, tolerance: number) => Hit | undefined
 }
@@ -57,6 +63,7 @@ function index(entries: Entry[]): Search {
 }
 
 function regions(fragment: Fragment, matrix: Transform, area = fragment.hit?.area): Region[] {
+  if (fragment.canvas && !area) return [box_region(fragment.content ?? { x: 0, y: 0, ...fragment.size }, matrix)]
   if (area === 'center') return [center_region({ x: 0, y: 0, ...fragment.size }, matrix)]
   if (area === 'bounds' || (!area && (fragment.label !== undefined || fragment.content
     || (!fragment.draw.length && fragment.children.length)))) {
@@ -71,7 +78,7 @@ function build(page: Fragment) {
   const entries: Entry[] = []
   const clips: ClipFrame[] = []
   let interactive = false
-  function visit(fragment: Fragment, matrix: Transform, placement?: Placement) {
+  function visit(fragment: Fragment, matrix: Transform, placement?: Placement, parent?: Frame) {
     const { hit, clip, clip_path, hit_indices } = fragment
     if (clip || clip_path) clips.push({ clip, clip_path, matrix })
     function add(shapes: Region[], transform: Transform, item?: number, placed = placement) {
@@ -83,7 +90,8 @@ function build(page: Fragment) {
       const box = make_rect(bounds.x - padding, bounds.y - padding,
         bounds.width + 2 * padding, bounds.height + 2 * padding)
       interactive ||= !!hit.ref
-      entries.push({ bounds: box, test(point, tolerance) {
+      const frame = parent ?? { fragment, matrix: transform }
+      entries.push({ frame, bounds: box, test(point, tolerance) {
         if (!visible(point, frames)) return
         const local = untransform_point(point, transform)!
         let distance = Infinity
@@ -109,7 +117,9 @@ function build(page: Fragment) {
         add(regions(node, transform, hit.area), transform, hit_indices[fragment.draw.length + i], child)
         if (node.clip || node.clip_path) clips.pop()
       }
-      visit(node, transform, child)
+      // A positioned child moves its anchor in the parent's coordinate system.
+      const parent = child.position && { fragment, matrix, position: child.position }
+      visit(node, transform, child, parent)
     })
     if (clip || clip_path) clips.pop()
   }
@@ -122,7 +132,48 @@ function build(page: Fragment) {
     search(make_point(x, y), tolerance, list)
     return list.sort((a, b) => b.occurrence - a.occurrence)
   }
-  return { interactive, hits }
+  function press(point: PointValue, tolerance?: number): Press {
+    const targets = hits(point, tolerance)
+    const tap = targets.find(hit => hit_handlers(hit)?.click)
+    const drag = targets.find(hit => hit_handlers(hit)?.drag)
+    return {
+      click: tap && (() => hit_handlers(tap)!.click!(tap)),
+      drag: drag && capture_drag(drag, entries[drag.occurrence].frame),
+    }
+  }
+  return { interactive, hits, press }
+}
+
+// Freeze the inverse transform at press time so a redraw cannot move the
+// coordinate system underneath a gesture. Preserve the grab offset on a handle.
+function capture_drag(hit: Hit, { fragment, matrix, position }: Frame) {
+  const handler = hit_handlers(hit)!.drag!
+  const { canvas, size, content } = fragment
+  const area = content ?? { x: 0, y: 0, ...size }
+  const start = untransform_point(hit.point, matrix)!
+
+  function local(point: Point) {
+    let { x, y } = untransform_point(point, matrix)!
+    if (position) {
+      x += position.x - start.x
+      y += position.y - start.y
+    }
+    if (!canvas || !area.width || !area.height) return { x, y }
+    x -= area.x
+    y -= area.y
+    const coord = canvas.coordinates
+    if (!coord) return { x: x / area.width, y: y / area.height }
+    return unmap_point({ x, y }, coord, area)
+  }
+
+  let point = hit.point, previous = local(point)
+  return (dx: number, dy: number) => {
+    const pixels = make_point(dx, dy)
+    point = make_point(point.x + dx, point.y + dy)
+    const next = local(point)
+    handler({ hit, pixels, ...next, dx: next.x - previous.x, dy: next.y - previous.y })
+    previous = next
+  }
 }
 
 // Hosts can share the immutable index, but each pointer has its own hover state.
@@ -139,6 +190,7 @@ function create_picker(fragment: Fragment): Picker {
   return {
     get interactive() { return scene.interactive },
     update(fragment) { scene = lookup(fragment) },
+    press(point, tolerance) { return scene.press(point, tolerance) },
     hits(point, tolerance) { return scene.hits(point, tolerance) },
     click(point, tolerance) {
       const hit = scene.hits(point, tolerance).find(h => hit_handlers(h)?.click)
@@ -163,4 +215,4 @@ function create_picker(fragment: Fragment): Picker {
 }
 
 export { create_picker }
-export type { Picker }
+export type { Picker, Press }
