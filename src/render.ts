@@ -43,7 +43,7 @@ type DocumentRenderResult = Readonly<{
 type LayoutElementResult = FragmentResult | DocumentLayoutResult | ValueResult
 type RenderElementResult = SvgResult | DocumentRenderResult | ValueResult
 
-function defined(props: PageProps): PageProps {
+function defined(props: PageProps = {}): PageProps {
   return Object.fromEntries(Object.entries(props).filter(([, value]) => value !== undefined)) as PageProps
 }
 
@@ -63,13 +63,20 @@ function resolve_pass({ pass, fonts, text_mode = 'path' }: LayoutElementOptions)
   return result
 }
 
+// A retained source can reuse the pass's root entry as well as its children.
+const viewports = new WeakMap<Element, Page>()
+
 // A bare element gets a viewport that hugs it. An existing viewport keeps its
 // layout descriptor and props, including subclasses and adopted page components.
-function make_viewport(value: Element | Program, { defaults = {}, overrides = {}, wrap = {} }: ViewportOptions = {}): Page {
+function make_viewport(value: Element | Program, { defaults, overrides, wrap }: ViewportOptions = {}): Page {
   const element = value instanceof Program ? value.render() : value
-  const viewport = is_page(element) ? element
-    : new Page({ ...defined(wrap), children: element })
-  return new Page(viewport.type, { ...defined(defaults), ...defined(viewport.props), ...defined(overrides) })
+  const plain = !defaults && !overrides && !wrap
+  const cached = plain && viewports.get(element)
+  if (cached) return cached
+  const viewport = is_page(element) ? element : new Page({ ...defined(wrap), children: element })
+  const page = new Page(viewport.type, { ...defined(defaults), ...defined(viewport.props), ...defined(overrides) })
+  if (plain) viewports.set(element, page)
+  return page
 }
 
 // Page props win over document defaults, and explicit host overrides win over both.

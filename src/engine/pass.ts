@@ -8,7 +8,7 @@ import { fragment_metadata, source_fragment, with_hit } from './fragment'
 import type { Fragment } from './fragment'
 import { make_rect } from './geometry'
 import { finish_size, make_request, prepare_request, resolve_sizing } from './layout'
-import type { LayoutRequest, Sizing } from './layout'
+import type { AxisRequest, LayoutRequest, Sizing } from './layout'
 import { resolve_style, is_resolved_style } from './style'
 import type { Style } from './style'
 import { make_measure, resolve_font_size, UnresolvedLengthError } from './units'
@@ -88,13 +88,29 @@ function remember<T>(cache: Map<string, T>, key: string, value: T): void {
   if (cache.size > 32) cache.delete(cache.keys().next().value!)
 }
 
+// A retained child usually sees the same allocation on the next frame.
+// Compare the last ordinary query before copying or serializing its inputs.
+// Coordinate and math contexts still go through the full cache key.
+type Recent = { request: LayoutRequest; reference: ReferenceBox; fragment: Fragment }
+type History = {
+  results: Map<string, Fragment>
+  active: Set<string>
+  inherited?: Style
+  resolved?: Style
+  recent?: Recent
+}
+
+function same_axis(a: AxisRequest, b: AxisRequest): boolean {
+  if (b.kind === 'natural') return a?.kind === 'natural'
+  return a?.kind === b.kind && a.value === b.value
+}
+
 class LayoutPass {
-  #cache = new WeakMap<Element, Map<string, Fragment>>()
+  #cache = new WeakMap<Element, History>()
   #prepared = new WeakMap<Element, Map<string, unknown>>()
-  #active = new WeakMap<Element, Set<string>>()
   #resources = new Map<string, Resource>()
-  #styles = new WeakMap<Element, { inherited: Style | undefined; resolved: Style }>()
   #style_keys = new WeakMap<Style, string>()
+  #styles = new Map<string, Style>()
   #epoch = 0
   #queries = 0
   #layouts = 0
@@ -141,35 +157,55 @@ class LayoutPass {
     this.#queries++
 
     try {
+      let history = this.#cache.get(element)
+      if (!history) {
+        history = { results: new Map(), active: new Set() }
+        this.#cache.set(element, history)
+      }
+      const { results: cache, active, recent } = history
+      const resolved = history.inherited === context.style ? history.resolved : undefined
+      if (resolved && recent && !context.coordinates && !context.math && context.reference !== null
+        && same_axis(request.width, recent.request.width) && same_axis(request.height, recent.request.height)
+        && context.reference?.width === recent.reference.width
+        && context.reference?.height === recent.reference.height) {
+        this.#hits++
+        return recent.fragment
+      }
+
       request = make_request(request)
       const reference = copy_reference(context.reference)
       const inherited = make_measure({ reference, path })
-      // Resolved styles depend on immutable source props and inherited style,
-      // not the offer or reference box. Caller-created styles may be mutable.
-      const reusable_style = context.style === undefined || is_resolved_style(context.style)
-      const previous_style = reusable_style ? this.#styles.get(element) : undefined
-      const style = previous_style && previous_style.inherited === context.style
-        ? previous_style.resolved : resolve_style(element.props, context.style, inherited)
-      if (reusable_style && style !== previous_style?.resolved) {
-        this.#styles.set(element, { inherited: context.style, resolved: style })
-      }
+      // Only engine-owned styles can safely match by identity.
+      let style = resolved ?? resolve_style(element.props, context.style, inherited)
+      const reusable = context.style === undefined || is_resolved_style(context.style)
+      // A rebuilt parent can pass the same style to its retained children.
       let style_key = this.#style_keys.get(style)
-      if (style_key === undefined) this.#style_keys.set(style, style_key = JSON.stringify(style))
+      if (style_key === undefined) {
+        style_key = JSON.stringify(style)
+        const known = this.#styles.get(style_key)
+        if (known) style = known
+        else {
+          remember(this.#styles, style_key, style)
+          this.#style_keys.set(style, style_key)
+        }
+      }
       const measure = make_measure(inherited, { font_size: style.font_size })
       const coordinates = context.coordinates ? copy_coordinates(context.coordinates) : undefined
       const math = context.math ? copy_math_context(context.math) : undefined
       const key = query_key(request, style_key, measure, this.#epoch, coordinates, math)
-      const cache = this.#cache.get(element) ?? new Map<string, Fragment>()
-      this.#cache.set(element, cache)
+      const retain = (fragment: Fragment) => {
+        history.inherited = reusable ? context.style : undefined
+        history.resolved = reusable ? style : undefined
+        history.recent = reusable && !coordinates && !math ? { request, reference, fragment } : undefined
+        return fragment
+      }
       const cached = cache.get(key)
       if (cached) {
         this.#hits++
-        return cached
+        return retain(cached)
       }
 
       // Detect recursive requests without caching failures or poisoning later queries.
-      const active = this.#active.get(element) ?? new Set<string>()
-      this.#active.set(element, active)
       if (active.has(key)) throw new Error('Recursive layout request')
       active.add(key)
       try {
@@ -234,7 +270,7 @@ class LayoutPass {
         const fragment = source_fragment(fragment_metadata(result, { name: element.type.name,
           debug: element.props.debug ?? result.debug, connection }), element.props.source_key)
         remember(cache, key, fragment)
-        return fragment
+        return retain(fragment)
       } finally {
         active.delete(key)
       }

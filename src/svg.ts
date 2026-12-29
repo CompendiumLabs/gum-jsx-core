@@ -1,10 +1,10 @@
 import { rect_path, svg_font_family } from './engine/svg_geometry'
 import type { Drawing, TextDraw } from './engine/drawing'
-import type { Fragment } from './engine/fragment'
+import { is_owned_fragment, type Fragment } from './engine/fragment'
 import type { Rect, RectRadii } from './engine/geometry'
 import { path_data } from './engine/path'
 import { prepare_render } from './engine/output'
-import { output_number_formatter } from './engine/output_number'
+import { DEFAULT_OUTPUT_PRECISION, output_number_formatter } from './engine/output_number'
 import type { OutputPrecision } from './engine/output_number'
 
 type SvgOptions = Readonly<{ title?: string; background?: string; id_prefix?: string; precision?: OutputPrecision }>
@@ -48,10 +48,13 @@ function render_text(draw: TextDraw, number: (value: number) => string, spans?: 
 
 // Share typography within a line, keeping each word's measured position and
 // separate opacity compositing. Color clusters retain their centered anchors.
-function render_drawings(drawings: readonly Drawing[], number: (value: number) => string): string[] {
+function render_drawings(drawings: readonly Drawing[], number: (value: number) => string,
+  usage: Usage): string[] {
   const result: string[] = []
   for (let index = 0; index < drawings.length; index++) {
     const first = drawings[index]
+    if (first.kind === 'text') usage.text++
+    if (first.kind === 'image') usage.image++
     let end = index + 1
     if (first.kind === 'text' && first.text_anchor === 'start' && first.color_font === false) {
       while (end < drawings.length) {
@@ -103,17 +106,25 @@ function render_drawing(draw: Drawing, number: (value: number) => string): strin
   }
 }
 
+// Cache one precision per immutable subtree. A document owns its clip IDs,
+// so only retain markup that has no references to child definitions.
+type Usage = { image: number; text: number }
+type Markup = Usage & { precision: OutputPrecision; body: string }
+const markup = new WeakMap<Fragment, Markup>()
+
 // Render an immutable result, allocating definition IDs only within this document.
 function render_svg(fragment: Fragment, options: SvgOptions = {}): string {
   const { width, height } = fragment.size
-  const { title, background, id_prefix = 'gum' } = options
-  const number = output_number_formatter(options.precision)
+  const { title, background, id_prefix = 'gum', precision = DEFAULT_OUTPUT_PRECISION } = options
+  const number = output_number_formatter(precision)
   if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(id_prefix)) {
     throw new TypeError('SVG id_prefix must be an identifier')
   }
   const definitions: string[] = []
   const clips = new Map<Fragment, string>()
   const path_clips = new Map<Fragment, string>()
+  const usage: Usage = { image: 0, text: 0 }
+  let references = 0
 
   // Shared fragments reuse their local clip definition across placements.
   function render_fragment(node: Fragment): string {
@@ -138,29 +149,45 @@ function render_svg(fragment: Fragment, options: SvgOptions = {}): string {
       }
       path_clip = ` clip-path="url(#${id})"`
     }
-    const draw = render_drawings(node.draw, number)
-    const children = node.children.map(child => {
-      const { x, y } = child.offset
-      const transforms: string[] = []
-      if (x !== 0 || y !== 0) transforms.push(`translate(${number(x)} ${number(y)})`)
-      if (child.transform?.some((value, index) => value !== IDENTITY[index])) {
-        transforms.push(`matrix(${child.transform.map(number).join(' ')})`)
-      }
-      const placement_transform = transforms.join(' ')
-      const body = render_fragment(child.fragment)
-      return placement_transform ? `<g transform="${placement_transform}">${body}</g>` : body
-    })
-
-    // Layout hierarchy needs no matching SVG group unless it carries clipping.
-    let body = [...draw, ...children].join('')
+    // Count repeated references too, even when the definition already exists.
+    if (clip || path_clip) references++
+    let body = render_content(node)
     if (path_clip) body = `<g${path_clip}>${body}</g>`
     return clip ? `<g${clip}>${body}</g>` : body
   }
 
+  function render_content(node: Fragment): string {
+    const cached = markup.get(node)
+    if (cached?.precision === precision) {
+      usage.image += cached.image
+      usage.text += cached.text
+      return cached.body
+    }
+    const before = references
+    const { image, text } = usage
+    const parts = render_drawings(node.draw, number, usage)
+    for (const child of node.children) {
+      const { x, y } = child.offset
+      let transform = x !== 0 || y !== 0 ? `translate(${number(x)} ${number(y)})` : ''
+      if (child.transform?.some((value, index) => value !== IDENTITY[index])) {
+        if (transform) transform += ' '
+        transform += `matrix(${child.transform.map(number).join(' ')})`
+      }
+      const body = render_fragment(child.fragment)
+      parts.push(transform ? `<g transform="${transform}">${body}</g>` : body)
+    }
+
+    const body = parts.join('')
+    if (before === references && is_owned_fragment(node)) {
+      markup.set(node, { precision, body, image: usage.image - image, text: usage.text - text })
+    }
+    return body
+  }
+
   const body = render_fragment(prepare_render(fragment))
-  const image_namespace = body.includes('<image ') ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''
+  const image_namespace = usage.image ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''
   // Establish inherited text settings once, including when embedded in a styled page.
-  const text_defaults = body.includes('<text ')
+  const text_defaults = usage.text
     ? ' text-anchor="start" font-weight="400" font-style="normal" xml:space="preserve"' : ''
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg"${image_namespace} width="${number(width)}" height="${number(height)}"`,
     ` viewBox="0 0 ${number(width)} ${number(height)}" overflow="hidden"${text_defaults}>`]

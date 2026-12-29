@@ -35,7 +35,9 @@ export type {
   AxisRequest, LayoutRequest, SizeMode, SizeSpec, AxisSizing, Sizing,
 } from './engine/layout'
 export { union_rects, intersect_rects, make_transform, transform_rect } from './engine/geometry'
-export { make_fragment, with_hit, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection } from './engine/fragment'
+export {
+  make_fragment, with_hit, bind_hits, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection,
+} from './engine/fragment'
 export type { Transform, Guides, Connection, Fragment, Placement, FragmentSpec } from './engine/fragment'
 export { draw_rect, draw_ellipse, draw_path, draw_image, draw_text, drawing_ink } from './engine/drawing'
 export type { Paint, Drawing, RectDraw, EllipseDraw, PathDraw, ImageDraw, TextDraw, TextFont } from './engine/drawing'
@@ -61,7 +63,8 @@ export type { DocumentProps } from './document'
 export { Program } from './state'
 export { create_picker } from './picker'
 export type { Picker, Press } from './picker'
-export type { Hit, Drag, PointerInput, PointerEvent, HitArea, HitHandler, HitProps, HitSpec, HitTarget } from './engine/target'
+export { HitRef } from './engine/target'
+export type { Hit, HitBindings, Drag, PointerInput, PointerEvent, HitArea, HitHandler, HitProps, HitSpec, HitTarget } from './engine/target'
 export type { State, Parameter, ParameterValues } from './state'
 export { PngImage } from './elems/image'
 export type { PngImageProps } from './elems/image'

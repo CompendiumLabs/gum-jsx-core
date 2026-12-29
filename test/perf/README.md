@@ -31,7 +31,7 @@ Case names describe what one measured operation includes:
 | --- | --- |
 | `core/construct/` | Build a new element tree, including prop normalization and snapshots. Fixed plot data is prepared outside timing. |
 | `core/layout/` | Lay out an existing tree with a new `LayoutPass` and a warmed font provider. Includes pass construction, measurement, fitting, and preparation. |
-| `core/svg/` | Serialize an already laid-out viewport fragment to SVG. |
+| `core/svg/` | Repeat SVG export of a laid-out viewport with a warm markup cache. |
 | `core/evaluate/` | Parse and evaluate JSX using an existing evaluator; no layout. |
 | `core/render/` | Construct or evaluate the tree, then lay out and serialize with a new pass and warmed fonts. |
 | `core/cache/` | Repeat the exact same layout query on a populated pass. Measures a cache hit. |
@@ -41,6 +41,9 @@ Case names describe what one measured operation includes:
 pixels. It starts a new pass for every operation; preparation is shared within
 the batch. Repeating just three widths on a permanent pass would eventually
 measure cache hits instead of reflow.
+
+Use `core/render/` for first exports of newly constructed trees. The `core/svg/`
+cases measure repeated exports of the same immutable fragments.
 
 ## Reading results
 

@@ -1,5 +1,5 @@
 import { unmap_point } from './engine/coordinates'
-import { content_bounds } from './engine/fragment'
+import { content_bounds, hit_views } from './engine/fragment'
 import type { Fragment, Placement } from './engine/fragment'
 import {
   identity, make_point, make_rect, placement_transform, read_point, transform_rect, union_rects, untransform_point,
@@ -8,7 +8,7 @@ import type { Point, PointValue, Rect, Transform } from './engine/geometry'
 import { box_region, center_region, paint_region } from './engine/hit_geometry'
 import type { Region } from './engine/hit_geometry'
 import { hit_handlers } from './engine/target'
-import type { Hit, PointerInput } from './engine/target'
+import type { Hit, HitBindings, Handlers, PointerInput } from './engine/target'
 import { visible } from './engine/visibility'
 import type { ClipFrame } from './engine/visibility'
 import { nonnegative } from './lib/checks'
@@ -29,6 +29,7 @@ type Picker = Readonly<{
   move(point: PointValue | null, tolerance?: number): Hit | undefined
 }>
 type Entry = {
+  bindings?: HitBindings
   matrix: Transform
   parent?: Frame
   bounds: Rect
@@ -83,7 +84,9 @@ function build(page: Fragment) {
   const entries: Entry[] = []
   const clips: ClipFrame[] = []
   let interactive = false
-  function visit(fragment: Fragment, matrix: Transform, placement?: Placement, parent?: Frame) {
+  function visit(fragment: Fragment, matrix: Transform, placement?: Placement, parent?: Frame, bindings?: HitBindings) {
+    // An embedded view keeps its own handlers, even when placed twice.
+    bindings = hit_views.get(fragment)?.bindings ?? bindings
     const { hit, clip, clip_path, hit_indices } = fragment
     if (clip || clip_path) clips.push({ clip, clip_path, matrix })
     function add(shapes: Region[], transform: Transform, item?: number, placed = placement) {
@@ -95,7 +98,7 @@ function build(page: Fragment) {
       const box = make_rect(bounds.x - padding, bounds.y - padding,
         bounds.width + 2 * padding, bounds.height + 2 * padding)
       interactive ||= !!hit.ref
-      entries.push({ matrix: transform, parent, bounds: box, test(point, tolerance) {
+      entries.push({ matrix: transform, parent, bindings, bounds: box, test(point, tolerance) {
         if (!visible(point, frames)) return
         const local = untransform_point(point, transform)!
         let distance = Infinity
@@ -123,7 +126,7 @@ function build(page: Fragment) {
       }
       // A positioned child moves its anchor in the parent's coordinate system.
       const parent = child.position && { fragment, matrix, position: child.position }
-      visit(node, transform, child, parent)
+      visit(node, transform, child, parent, bindings)
     })
     if (clip || clip_path) clips.pop()
   }
@@ -137,28 +140,33 @@ function build(page: Fragment) {
     search(make_point(x, y), tolerance, list)
     return list.sort((a, b) => b.occurrence - a.occurrence)
   }
-  function press(point: PointValue, tolerance?: number): Press {
-    const targets = hits(point, tolerance)
-    const tap = targets.find(hit => hit_handlers(hit)?.click)
-    const drag = targets.find(hit => hit_handlers(hit)?.drag)
-    const pointer = targets.find(hit => hit_handlers(hit)?.pointer)
-    const click = tap && (() => hit_handlers(tap)!.click!(tap))
-    let move: Press['drag'], send: Press['pointer']
-    if (drag) {
-      const { parent, matrix } = entries[drag.occurrence]
-      const motion = capture(drag, parent ?? { fragment: drag.fragment, matrix })
-      const handler = hit_handlers(drag)!.drag!
-      move = (dx, dy) => handler(motion(dx, dy))
+  return { interactive, hits, entries }
+}
+
+// Each gesture captures the first handler of its kind in paint order.
+// Later commits can change the next press without redirecting this one.
+function press(scene: ReturnType<typeof build>, events: (hit: Hit) => Handlers | undefined,
+  point: PointValue, tolerance?: number): Press {
+  let click: Press['click'], drag: Press['drag'], pointer: Press['pointer']
+  for (const hit of scene.hits(point, tolerance)) {
+    const handlers = events(hit)
+    if (!handlers) continue
+    const { parent, matrix } = scene.entries[hit.occurrence]
+    if (!click && handlers.click) click = () => handlers.click!(hit)
+    if (!drag && handlers.drag) {
+      const motion = capture(hit, parent ?? { fragment: hit.fragment, matrix })
+      const move = handlers.drag
+      drag = (dx, dy) => move(motion(dx, dy))
     }
-    if (pointer) {
+    if (!pointer && handlers.pointer) {
       // Raw samples always belong to the target, even on a positioned child.
-      const motion = capture(pointer, { fragment: pointer.fragment, matrix: entries[pointer.occurrence].matrix })
-      const handler = hit_handlers(pointer)!.pointer!
-      send = (input, dx = 0, dy = 0) => handler({ ...input, ...motion(dx, dy) })
+      const motion = capture(hit, { fragment: hit.fragment, matrix })
+      const send = handlers.pointer
+      pointer = (input, dx = 0, dy = 0) => send({ ...input, ...motion(dx, dy) })
     }
-    return { click, drag: move, pointer: send }
+    if (click && drag && pointer) break
   }
-  return { interactive, hits, press }
+  return { click, drag, pointer }
 }
 
 // Freeze the inverse transform at press time so a redraw cannot move the
@@ -202,30 +210,39 @@ function lookup(fragment: Fragment) {
 }
 
 function create_picker(fragment: Fragment): Picker {
-  let scene = lookup(fragment)
-  let previous: Hit | undefined
+  let view = hit_views.get(fragment)
+  let previous: Hit | undefined, previous_events: Handlers | undefined
+
+  // Frames with no pointer input never need a spatial index.
+  const scene = () => lookup(view?.source ?? fragment)
+  const events = (hit: Hit) => hit_handlers(hit, scene().entries[hit.occurrence].bindings ?? view?.bindings)
   return {
-    get interactive() { return scene.interactive },
-    update(fragment) { scene = lookup(fragment) },
-    press(point, tolerance) { return scene.press(point, tolerance) },
-    hits(point, tolerance) { return scene.hits(point, tolerance) },
+    get interactive() { return scene().interactive },
+    update(next) {
+      fragment = next
+      view = hit_views.get(next)
+    },
+    press(point, tolerance) { return press(scene(), events, point, tolerance) },
+    hits(point, tolerance) { return scene().hits(point, tolerance) },
     click(point, tolerance) {
-      const hit = scene.hits(point, tolerance).find(h => hit_handlers(h)?.click)
-      if (hit) hit_handlers(hit)!.click!(hit)
+      const hit = scene().hits(point, tolerance).find(h => events(h)?.click)
+      if (hit) events(hit)!.click!(hit)
       return hit
     },
     move(point, tolerance) {
-      const hit = point === null ? undefined : scene.hits(point, tolerance).find(h => {
-        const events = hit_handlers(h)
-        return events?.hover || events?.enter || events?.leave
+      const hit = point === null ? undefined : scene().hits(point, tolerance).find(h => {
+        const active = events(h)
+        return active?.hover || active?.enter || active?.leave
       })
-      const old = previous
+      const old = previous, old_events = previous_events
+      const active = hit && events(hit)
       previous = hit
+      previous_events = active
       if (old?.occurrence !== hit?.occurrence || old?.id !== hit?.id || old?.index !== hit?.index) {
-        if (old) hit_handlers(old)?.leave?.(old)
-        if (hit) hit_handlers(hit)?.enter?.(hit)
+        if (old) old_events?.leave?.(old)
+        if (hit) active?.enter?.(hit)
       }
-      if (hit) hit_handlers(hit)?.hover?.(hit)
+      if (hit) active?.hover?.(hit)
       return hit
     },
   }

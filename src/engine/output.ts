@@ -1,7 +1,7 @@
 import { freeze_owned } from '../lib/immutable'
 import { draw_path } from './drawing'
 import type { Drawing } from './drawing'
-import { make_fragment } from './fragment'
+import { make_fragment, is_owned_fragment, derived_fragment } from './fragment'
 import type { Fragment } from './fragment'
 import { identity, make_point, placement_transform } from './geometry'
 import type { Rect, Transform } from './geometry'
@@ -23,10 +23,24 @@ function debug_box(rect: Rect, content: boolean, transform: Transform): Drawing 
   })
 }
 
+// A branch's debug flags are immutable. The outlines themselves depend
+// on each placement's transform.
+const debug_flags = new WeakMap<Fragment, boolean>()
+function has_debug(node: Fragment): boolean {
+  if (node.debug) return true
+  if (!node.children.length) return false
+  const known = debug_flags.get(node)
+  if (known !== undefined) return known
+  const debug = node.children.some(child => has_debug(child.fragment))
+  if (is_owned_fragment(node)) debug_flags.set(node, debug)
+  return debug
+}
+
 // Lower rendering metadata to ordinary fragments after layout. Consuming debug
 // flags makes preparation idempotent, including after a JSON round trip. Layout
 // geometry and the original immutable tree remain unchanged.
 function prepare_render(fragment: Fragment): Fragment {
+  if (!has_debug(fragment)) return fragment
   const outlines: Drawing[] = []
   function visit(node: Fragment, transform: Transform): Fragment {
     if (node.debug) {
@@ -34,22 +48,23 @@ function prepare_render(fragment: Fragment): Fragment {
       if (node.content) outlines.push(debug_box(node.content, true, transform))
     }
     const children = node.children.map(child => {
-      const next = visit(child.fragment, placement_transform(transform, child))
-      return next === child.fragment ? child : freeze_owned({ ...child, fragment: next })
+      if (!has_debug(child.fragment)) return child
+      const fragment = visit(child.fragment, placement_transform(transform, child))
+      return freeze_owned({ ...child, fragment })
     })
-    if (!node.debug && children.every((child, index) => child === node.children[index])) return node
     const { debug, ...source } = node
-    return freeze_owned({ ...source, children: freeze_owned(children) })
+    // Root handlers belong on the wrapper that includes the overlay.
+    const result = { ...source, children: freeze_owned(children) }
+    return node === fragment ? freeze_owned(result) : derived_fragment(node, result)
   }
 
   const source = visit(fragment, identity)
-  if (!outlines.length) return fragment
   const overlay = make_fragment({ name: 'DebugOverlay', size: fragment.size, draw: outlines })
   const offset = make_point()
   // Keep all source clips on the artwork branch. The overlay is its final
   // sibling, so only the renderer's viewport clips it. Retain measured bounds.
   const { debug, source_key, clip, clip_path, draw, children, ...metadata } = fragment
-  return freeze_owned({ ...metadata, draw: freeze_owned([]), children: freeze_owned([
+  return derived_fragment(fragment, { ...metadata, draw: freeze_owned([]), children: freeze_owned([
     freeze_owned({ fragment: source, offset }), freeze_owned({ fragment: overlay, offset }),
   ]) })
 }

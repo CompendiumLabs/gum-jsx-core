@@ -83,8 +83,19 @@ const DEFAULT_STYLE: Style = freeze_owned({
   stroke_dasharray: freeze_owned([]), opacity: 1,
 })
 
+// Unstyled containers pass the same resolved style down to their children.
+// Explicit paints still matter when their current value matches a theme color.
+resolved_styles.add(DEFAULT_STYLE)
+const style_keys = Object.keys({ ...DEFAULT_STYLE, math_font: undefined })
+  .filter(key => key !== 'theme' && key !== 'theme_paints') as (keyof StyleSpec)[]
+function inherits_style(spec: StyleSpec, inherited: Style): boolean {
+  return (spec.theme === undefined || spec.theme === inherited.theme)
+    && style_keys.every(key => spec[key] === undefined)
+}
+
 // Resolve inherited font size before sizing. Paint lengths await shape geometry.
 function resolve_style(spec: StyleSpec = {}, inherited = DEFAULT_STYLE, context: Partial<LengthContext> = {}): Style {
+  if (is_resolved_style(inherited) && inherits_style(spec, inherited)) return inherited
   const measure = make_measure(context, { font_size: inherited.font_size })
   const path = measure.path || 'root'
   const theme = resolve_theme(spec.theme ?? inherited.theme)

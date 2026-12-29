@@ -1,5 +1,5 @@
 import { copy_target } from './target'
-import type { HitSpec, HitTarget } from './target'
+import type { HitBindings, HitSpec, HitTarget } from './target'
 import { freeze_owned } from '../lib/immutable'
 import { finite } from '../lib/checks'
 import { copy_coordinates } from './coordinates'
@@ -22,6 +22,11 @@ type Guides = Readonly<Partial<Record<string, number>>>
 // Parents discover these records through placements, including their transforms.
 type Connection = Readonly<{ id: string; boundary: Clip }>
 const owned_fragments = new WeakSet<Fragment>()
+
+// Only engine-owned records are safe to cache across output calls.
+function is_owned_fragment(fragment: Fragment): boolean {
+  return owned_fragments.has(fragment)
+}
 
 // All geometry is local to this fragment. A renderer never performs layout.
 interface Fragment<Draw = Drawing> {
@@ -93,7 +98,7 @@ function place_fragment(
 ): Placement {
   // Normalize external records once; results made here keep their shared identity.
   if (key !== undefined && typeof key !== 'string') throw new TypeError('Placement key must be a string')
-  const owned = owned_fragments.has(fragment)
+  const owned = is_owned_fragment(fragment)
   const point = read_point(offset, 'offset')
   return freeze_owned({
     ...(key === undefined ? {} : { key }),
@@ -213,18 +218,42 @@ function make_fragment(spec: FragmentSpec): Fragment {
   return freeze_owned(fragment)
 }
 
+// Rebinding creates a shallow view. Pickers share the source's spatial
+// index while old views and in-progress gestures keep their own handlers.
+const hit_views = new WeakMap<Fragment, { source: Fragment; bindings: HitBindings }>()
+
+function bind_hits(fragment: Fragment, bindings: HitBindings): Fragment {
+  const original = hit_views.get(fragment)?.source ?? fragment
+  if (!bindings.size) return original
+  const source = is_owned_fragment(original) ? original : make_fragment(original)
+  return hit_view(source, new Map(bindings))
+}
+
+function hit_view(source: Fragment, bindings: HitBindings): Fragment {
+  const view = { ...source }
+  owned_fragments.add(view)
+  hit_views.set(view, { source, bindings })
+  return freeze_owned(view)
+}
+
+// A derived fragment keeps the original view's immutable bindings.
+function derived_fragment(original: Fragment, result: Fragment): Fragment {
+  if (is_owned_fragment(original)) owned_fragments.add(result)
+  const view = hit_views.get(original)
+  freeze_owned(result)
+  return view ? hit_view(result, view.bindings) : result
+}
+
 // Bind a cached label or other low-level fragment without copying its geometry.
 function with_hit(fragment: Fragment, target: HitSpec): Fragment {
-  const source = owned_fragments.has(fragment) ? fragment : make_fragment(fragment)
-  const result = { ...source, hit: copy_target(target) }
-  owned_fragments.add(result)
-  return freeze_owned(result)
+  const source = is_owned_fragment(fragment) ? fragment : make_fragment(fragment)
+  return derived_fragment(source, { ...source, hit: copy_target(target) })
 }
 
 // Layout metadata does not change geometry. Normalize external results, while
 // preserving an owned fragment's drawing, placement, and bounds calculations.
 function fragment_metadata(fragment: Fragment, metadata: Pick<FragmentSpec, 'name' | 'debug' | 'connection'>): Fragment {
-  if (!owned_fragments.has(fragment)) return make_fragment({ ...fragment, ...metadata })
+  if (!is_owned_fragment(fragment)) return make_fragment({ ...fragment, ...metadata })
   const result = { ...fragment, ...metadata }
   if (result.name === undefined) delete result.name
   if (result.debug !== true) delete result.debug
@@ -234,8 +263,7 @@ function fragment_metadata(fragment: Fragment, metadata: Pick<FragmentSpec, 'nam
     if (typeof id !== 'string' || !id.length) throw new TypeError('A connection needs a nonempty string id')
     result.connection = freeze_owned({ id, boundary: make_clip(boundary, boundary.radius) })
   }
-  owned_fragments.add(result)
-  return freeze_owned(result)
+  return derived_fragment(fragment, result)
 }
 
 // A custom element may return its child's result directly. Retain both ownership
@@ -249,8 +277,7 @@ function source_fragment(fragment: Fragment, source_key: string | undefined): Fr
       draw: freeze_owned([]), children: freeze_owned([place_fragment(
         fragment_metadata(fragment, { connection: undefined }),
       )]) }
-  owned_fragments.add(result)
-  return freeze_owned(result)
+  return derived_fragment(fragment, result)
 }
 
 // Framed elements publish their visible outline when identified. LayoutPass
@@ -263,5 +290,5 @@ function frame_connection(id: string | undefined, boundary: Clip): Pick<Fragment
 // painted bounds after clipping; overflow records excess content before clipping.
 // An explicit transform acts in child coordinates, before the placement offset.
 export { make_fragment, with_hit, place_fragment, content_bounds, outset_bounds, transform_guides, frame_connection }
-export { fragment_metadata, source_fragment }
+export { fragment_metadata, source_fragment, is_owned_fragment, hit_views, bind_hits, derived_fragment }
 export type { Transform, Guides, Connection, Fragment, Placement, FragmentSpec }

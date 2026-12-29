@@ -50,9 +50,12 @@ type HitSpec = HitTarget & Handlers
 // The source and its immutable layouts share a token. No function is copied
 // into source data or serialized by an output backend.
 const handlers = new WeakMap<HitRef, Handlers>()
+const event_names = ['click', 'drag', 'pointer', 'hover', 'enter', 'leave'] as const
 class HitRef {
-  constructor(events: Handlers) {
-    for (const [name, handler] of Object.entries(events)) {
+  constructor({ click, drag, pointer, hover, enter, leave }: Handlers = {}) {
+    const events = { click, drag, pointer, hover, enter, leave }
+    for (const name of event_names) {
+      const handler = events[name]
       if (handler !== undefined && typeof handler !== 'function') throw new TypeError(name + ' needs a function')
     }
     handlers.set(this, Object.freeze(events))
@@ -60,9 +63,8 @@ class HitRef {
   }
 }
 
-function event_ref({ click, drag, pointer, hover, enter, leave }: Handlers) {
-  if ([click, drag, pointer, hover, enter, leave].every(handler => handler === undefined)) return
-  return new HitRef({ click, drag, pointer, hover, enter, leave })
+function event_ref(events: Handlers) {
+  for (const name of event_names) if (events[name] !== undefined) return new HitRef(events)
 }
 
 function bind_handlers<T extends HitProps>(props: T): T {
@@ -72,9 +74,11 @@ function bind_handlers<T extends HitProps>(props: T): T {
   return { ...data, hit_ref: ref } as T
 }
 
-function hit_handlers(hit: Hit): Handlers | undefined {
+type HitBindings = ReadonlyMap<HitRef, HitRef>
+
+function hit_handlers(hit: Hit, bindings?: HitBindings): Handlers | undefined {
   const ref = hit.fragment.hit?.ref
-  return ref && handlers.get(ref)
+  return ref && handlers.get(bindings?.get(ref) ?? ref)
 }
 
 function copy_target(spec: HitSpec): HitTarget {
@@ -96,4 +100,4 @@ function element_target(props: HitProps & { id?: string; source_key?: string },
 }
 
 export { HitRef, bind_handlers, copy_target, element_target, hit_handlers }
-export type { Handlers, Drag, PointerInput, PointerEvent, Hit, HitHandler, HitArea, HitProps, HitSpec, HitTarget }
+export type { Handlers, HitBindings, Drag, PointerInput, PointerEvent, Hit, HitHandler, HitArea, HitProps, HitSpec, HitTarget }

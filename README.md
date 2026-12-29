@@ -93,10 +93,34 @@ Use `px()` for pixels, `em()` for font-relative lengths, and raw fractions for
 relative lengths. Bare `24` means a fraction, not 24 pixels. Layout supports
 natural measurements, available-space offers, and exact pixel allocations.
 Reuse an element and `LayoutPass` to retain cached work across renders.
+The pass checks the incoming size, reference box, style, coordinates, math
+context and resources. Repeated SVG exports reuse unchanged branches at
+the same precision. Each export owns its clip definitions.
 
 The core has no dependency on the math or output packages. TeX comes from
 [@gum-jsx/math](https://github.com/CompendiumLabs/gum-jsx-math#readme); PNG and PDF
 exporters consume SVG and fragments respectively.
+
+## Updating hit handlers
+
+Hosts can bind new callbacks without repeating layout. Give the source a
+stable `HitRef` and publish a view with `bind_hits` whenever handlers change.
+
+```ts
+import { HitRef, Rect, bind_hits, create_picker, layout_element } from '@gum-jsx/core'
+
+const target = new HitRef()
+const { fragment } = layout_element(new Rect({ hit_ref: target, fill: 'teal' }))
+const picker = create_picker(fragment)
+
+function update(click: () => void) {
+  const handlers = new HitRef({ click })
+  picker.update(bind_hits(fragment, new Map([[target, handlers]])))
+}
+```
+
+Each view snapshots its bindings. Views share the spatial index, built on
+first use. Presses keep the callbacks active when the gesture began.
 
 ## Fonts and browser hosts
 
