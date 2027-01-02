@@ -263,6 +263,19 @@ Updates carry drawing records, sizes, clips, placements and debug geometry.
 Handlers, inspection metadata and live font readers stay on the sender.
 Use `text_mode: 'path'` for text that must render without a font provider.
 
+For live positioned glyphs, give each exact font file a stable ID. Pass
+`new FragmentEncoder(text => id)` a function that identifies the face used
+to shape each `TextDraw`. When available, `glyph_run(text).font_data` identifies
+the source even if two faces share a family name. The encoder never reads
+or sends font bytes.
+
+Load the faces in `update.fonts ?? []` before decoding. Each run indexes
+this update's font list and stores glyphs as `[id, x, y, advance, text]` in em.
+`new FragmentDecoder(id => reader)` resolves each ID to a stable function
+returning a fresh `ArrayBuffer` of the matching font. A missing reader
+throws. The decoder restores `glyph_run` for those text draws. Halos travel
+as paths. Without a font ID callback the drawing records stay unchanged.
+
 ## Elements and layout passes
 
 JSX creates descriptions without doing layout:
@@ -1151,7 +1164,8 @@ shaping. The built-in `Fonts` provider supplies it for both byte and URL
 registrations. Output backends can call `glyph_run(draw)` from
 `@gum-jsx/core/output` on an in-memory live fill or its halo to get the shared
 `text` drawing, local baseline `origin`, and `font_data` reader. The association
-is local to the core instance and omitted from JSON. Other drawings return
+is local to the core instance and omitted from ordinary JSON. The
+[fragment decoder](#incremental-output) can restore it for text. Other drawings return
 `undefined`. Vector backends can still read the halo path via `commands`.
 
 `MeasuredFont.face` optionally describes the actual selected face as

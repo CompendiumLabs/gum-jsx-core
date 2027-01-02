@@ -199,11 +199,15 @@ function prepare_text(props: TextProps, query: LayoutQuery): PreparedText {
     const last = parts.at(-1)
     if (last && 'shape' in last && !last.shape.live && boundary < limit) {
       const space = text.slice(boundary, limit)
-      const glyphs = last.shape.glyphs, spaces = last.font.has_glyphs(space) ? last.font.shape(space).glyphs : undefined
+      const source = last.shape
+      const spaces = last.font.has_glyphs(space) ? last.font.shape(space).glyphs : undefined
       // Preserve the word's shaped positions. Trailing spaces are selectable,
       // while their advance remains the separate gap used for wrapping.
-      const shape = glyphs && spaces ? { ...last.shape, glyphs: [...glyphs,
-        ...spaces.map(glyph => ({ ...glyph, x: glyph.x + last.shape.advance }))] } : last.shape
+      // A live font provider can defer outlining until a path consumer asks.
+      const shape = source.glyphs && spaces ? {
+        advance: source.advance, ink: source.ink, get commands() { return source.commands },
+        glyphs: [...source.glyphs, ...spaces.map(glyph => ({ ...glyph, x: glyph.x + source.advance }))],
+      } : source
       parts[parts.length - 1] = { ...last, shape, text: last.text + space }
     }
     tokens.push({ parts, gap, hard, above, below })

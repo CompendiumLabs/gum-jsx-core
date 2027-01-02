@@ -5,6 +5,7 @@ import { Fonts, LayoutPass, Text, Span, Box, Rect, px, em, render_element, layou
 import type { Drawing, Fragment, FontProvider } from '../src'
 import { color_font } from './fixtures/color_font'
 import { copy_drawing } from '../src/engine/drawing'
+import { FragmentEncoder, FragmentDecoder, glyph_run } from '../src/engine/output'
 
 const drawings = (fragment: Fragment): Drawing[] => [...fragment.draw,
   ...fragment.children.flatMap(child => drawings(child.fragment))]
@@ -35,6 +36,22 @@ assert.match(live.svg, />&amp; <\/(?:text|tspan)>/)
 assert.deepEqual(drawings(live.fragment).map(draw => draw.kind === 'text' ? draw.bounds : draw),
   drawings(paths.fragment).map(draw => draw.kind === 'path' ? draw.bounds : draw))
 console.log('ok - live text preserves wrapping, placement, ink, inline elements, resolved weights and oblique faces')
+
+// The receiver supplies its own readers, even for a synthetic slant of the same face.
+const stream = new FragmentEncoder(draw => String(draw.font_weight))
+const update = JSON.parse(JSON.stringify(stream.encode(live.fragment)))
+assert.deepEqual(update.fonts, ['400', '700'])
+assert.throws(() => new FragmentDecoder().decode(update), /Missing font/)
+const receiver = new Fonts()
+const reader = (id: string) => receiver.resolve('IBM Plex Sans', Number(id), 'normal').font_data
+const decoder = new FragmentDecoder(reader)
+const restored = decoder.decode(update)
+assert.equal(JSON.stringify(drawings(restored)), JSON.stringify(drawings(live.fragment)))
+for (const draw of drawings(restored)) {
+  if (draw.kind === 'text') assert.equal(glyph_run(draw)?.font_data, reader(String(draw.font_weight)))
+}
+assert.equal(decoder.decode(stream.encode(live.fragment)), restored)
+console.log('ok - live fragment updates restore positioned glyphs and exact face readers')
 
 // Each line shares typography without letting the browser choose word spacing.
 const paragraph = render_element(new Text({ children: 'one two three\nfour five', opacity: 0.5 }), { fonts, text_mode: 'live' })

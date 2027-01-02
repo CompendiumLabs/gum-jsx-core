@@ -183,6 +183,14 @@ function draw_text(
   return draw
 }
 
+// Reconnect a serialized run to the exact face that supplied its glyph IDs.
+function copy_text(draw: TextDraw, font_data?: () => ArrayBuffer): TextDraw {
+  return draw_text(draw.text, draw.origin, draw.advance,
+    { family: draw.font_family, size: draw.font_size, weight: draw.font_weight,
+      style: draw.font_style, oblique: draw.font_oblique, color: draw.color_font, font_data },
+    draw, draw.bounds, draw.text_anchor, draw.glyphs)
+}
+
 function copy_drawing(draw: Drawing): Drawing {
   if (owned_drawings.has(draw)) return draw
   switch (draw.kind) {
@@ -190,9 +198,7 @@ function copy_drawing(draw: Drawing): Drawing {
     case 'ellipse': return draw_ellipse(draw.center, draw.radius, draw)
     case 'path': return draw_path(draw.commands, draw, draw.bounds)
     case 'image': return draw_image(draw.rect, draw.data, draw.opacity)
-    case 'text': return draw_text(draw.text, draw.origin, draw.advance,
-      { family: draw.font_family, size: draw.font_size, weight: draw.font_weight,
-        style: draw.font_style, oblique: draw.font_oblique, color: draw.color_font }, draw, draw.bounds, draw.text_anchor, draw.glyphs)
+    case 'text': return copy_text(draw)
     default: throw new TypeError('Unknown drawing kind')
   }
 }
@@ -241,5 +247,5 @@ function drawing_ink(draw: Drawing): PixelRect | null {
   return make_rect(x - pad, y - pad, width + 2 * pad, height + 2 * pad)
 }
 
-export { draw_rect, draw_ellipse, draw_path, draw_image, draw_text, draw_halo, glyph_run, copy_drawing, drawing_ink }
+export { draw_rect, draw_ellipse, draw_path, draw_image, draw_text, draw_halo, glyph_run, copy_text, copy_drawing, drawing_ink }
 export type { Paint, RectDraw, EllipseDraw, PathDraw, ImageDraw, TextDraw, TextFont, Drawing, GlyphRun }

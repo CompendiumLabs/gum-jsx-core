@@ -119,8 +119,8 @@ const drawing = decoder.decode(JSON.parse(message))
 
 The first update is a snapshot. Later updates send new fragments and retire
 unused IDs. After a missed update, call `encoder.clear()` to send a new
-snapshot. Use path text for portable drawings. Keep picking on the sender.
-See [incremental output](API.md#incremental-output) for the cache and wire format.
+snapshot. Keep picking on the sender. Use path text for portable drawings
+or [supply font IDs and readers](API.md#incremental-output) for live glyphs.
 
 ## Updating hit handlers
 
