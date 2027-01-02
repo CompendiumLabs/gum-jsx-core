@@ -235,6 +235,34 @@ intersection with the clip's bounding rectangle. Singular transforms paint nothi
 normalized first. `PixelRect` names the public geometry type, leaving `Rect` for
 the element constructor.
 
+## Incremental output
+
+Both `@gum-jsx/core` and `@gum-jsx/core/output` export these APIs.
+
+`new FragmentCache<T>(compile, dispose?)` retains one drawing. Call
+`update(fragment)` to borrow its compiled root until the next update or
+`clear()`. The cache calls `compile(node, children)` bottom up. Each
+`children[i]` is the compiled value for `node.children[i].fragment`.
+Apply offsets and transforms in the parent. A repeated placement shares
+one compiled value. A cache hit skips the whole branch.
+
+Only Gum-owned fragments qualify for reuse. Views from `bind_hits` share
+their source geometry. If compilation throws, the previous tree stays
+active. The cache calls `dispose(value)` once when the last reference
+goes away, including during rollback. Disposers must never throw.
+
+`FragmentEncoder.encode(fragment)` returns a JSON-compatible `FragmentUpdate`.
+`base` is the previous root ID or `null` for a snapshot. `nodes` defines
+new IDs in child-first order, `root` selects the result and `drop` lists
+retired IDs. `FragmentDecoder.decode(update)` rebuilds a renderable fragment
+and preserves shared children. Apply every update even if you skip drawing
+a frame. A missing base or reference throws. Call `encoder.clear()` before
+the next encode to resynchronize. A snapshot replaces the decoder's cache.
+
+Updates carry drawing records, sizes, clips, placements and debug geometry.
+Handlers, inspection metadata and live font readers stay on the sender.
+Use `text_mode: 'path'` for text that must render without a font provider.
+
 ## Elements and layout passes
 
 JSX creates descriptions without doing layout:

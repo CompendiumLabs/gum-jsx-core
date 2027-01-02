@@ -101,6 +101,27 @@ The core has no dependency on the math or output packages. TeX comes from
 [@gum-jsx/math](https://github.com/CompendiumLabs/gum-jsx-math#readme); PNG and PDF
 exporters consume SVG and fragments respectively.
 
+## Incremental drawing
+
+Use one encoder and decoder per drawing. Send each update in order, for
+example from a worker to a canvas on the main thread.
+
+```ts
+import { FragmentEncoder, FragmentDecoder } from '@gum-jsx/core/output'
+
+const encoder = new FragmentEncoder()
+const decoder = new FragmentDecoder()
+
+// Repeat with the next layout. Unchanged branches keep their identities.
+const message = JSON.stringify(encoder.encode(fragment))
+const drawing = decoder.decode(JSON.parse(message))
+```
+
+The first update is a snapshot. Later updates send new fragments and retire
+unused IDs. After a missed update, call `encoder.clear()` to send a new
+snapshot. Use path text for portable drawings. Keep picking on the sender.
+See [incremental output](API.md#incremental-output) for the cache and wire format.
+
 ## Updating hit handlers
 
 Hosts can bind new callbacks without repeating layout. Give the source a
